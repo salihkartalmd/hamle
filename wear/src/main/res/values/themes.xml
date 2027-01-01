@@ -1,0 +1,7 @@
+<resources>
+  <style name="Theme.HamleWatch" parent="android:Theme.DeviceDefault">
+    <item name="android:windowBackground">#000000</item>
+    <item name="android:colorPrimary">#1F2321</item>
+    <item name="android:colorAccent">#246A52</item>
+  </style>
+</resources>

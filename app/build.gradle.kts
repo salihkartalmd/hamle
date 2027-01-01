@@ -25,8 +25,8 @@ android {
     applicationId = "com.salihkartal.hamle"
     minSdk = 31
     targetSdk = 37
-    versionCode = 3
-    versionName = "0.3.0-beta"
+    versionCode = 4
+    versionName = "0.4.0-beta"
   }
 
   signingConfigs {
@@ -88,6 +88,8 @@ dependencies {
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.datastore.preferences)
   implementation(libs.kotlinx.serialization.json)
+  implementation(libs.play.services.wearable)
+  implementation(libs.kotlinx.coroutines.play.services)
 
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)

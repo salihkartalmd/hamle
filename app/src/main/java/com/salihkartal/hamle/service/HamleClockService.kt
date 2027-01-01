@@ -141,6 +141,7 @@ class HamleClockService : Service() {
     fun sync(context: Context, state: HamleState) {
       val appCtx = context.applicationContext
       latestInMemoryState = state
+      WearSyncBridge.pushState(appCtx, state)
       val active = state.activeSession
       val canNotify = hasNotificationPermission(appCtx)
 
@@ -286,9 +287,10 @@ class HamleClockService : Service() {
         .addAction(pauseAction)
         .addAction(finishAction)
 
-      // Note: Do NOT call setSilent(true) here — the channel itself already has no sound/vibration,
-      // and setOnlyAlertOnce(true) avoids re-alerting, whereas setSilent(true) can cause Samsung
-      // Galaxy Wearable / Wear OS to suppress bridging the Live Update to the watch.
+      // Calm matte obsidian graphite tint replaces Samsung One UI's glaring default blue
+      // while keeping setColorized(false) as required by Android 16/17 Live Updates.
+      val neutralObsidianColor = 0xFF1F2321.toInt()
+
       val builder = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(smallIcon)
         .setContentTitle(title)
@@ -298,7 +300,8 @@ class HamleClockService : Service() {
         .setDeleteIntent(deleteIntent)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
-        .setLocalOnly(false)
+        .setLocalOnly(WearSyncBridge.hasWatchCompanion)
+        .setColor(neutralObsidianColor)
         .setColorized(false)
         .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

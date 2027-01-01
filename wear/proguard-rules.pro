@@ -1,0 +1,3 @@
+-keep class com.salihkartal.hamle.wear.HamleWatchListenerService { *; }
+-keep class com.salihkartal.hamle.wear.WatchClockService { *; }
+-keep class com.salihkartal.hamle.wear.WatchActionReceiver { *; }

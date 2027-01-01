@@ -32,4 +32,4 @@ plugins {
 
 rootProject.name = "Hamle"
 
-include(":app")
+include(":app", ":wear")
