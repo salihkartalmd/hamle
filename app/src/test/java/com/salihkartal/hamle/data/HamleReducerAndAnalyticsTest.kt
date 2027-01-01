@@ -1,8 +1,11 @@
 package com.salihkartal.hamle.data
 
 import com.salihkartal.hamle.ui.AodBrightnessCurve
+import com.salihkartal.hamle.ui.theme.colorPairPalette
+import com.salihkartal.hamle.ui.theme.notificationAccentArgb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -230,5 +233,21 @@ class HamleReducerAndAnalyticsTest {
     assertEquals(full.breakMs, fast.todayBreakMs)
     assertEquals(15 * 60_000L, fast.todayBreakMs)
     assertEquals(25 * 60_000L, fast.sessionBreakMs)
+  }
+
+  @Test
+  fun liveNotificationColorTracksSelectedFocusAndBreakPair() {
+    for (pair in ColorPairId.entries) {
+      val palette = colorPairPalette(pair, isDark = false)
+      val focusColor = notificationAccentArgb(pair, ClockSide.FOCUS, isPaused = false)
+      val breakColor = notificationAccentArgb(pair, ClockSide.BREAK, isPaused = false)
+      val pausedColor = notificationAccentArgb(pair, ClockSide.FOCUS, isPaused = true)
+
+      assertEquals(palette.focusNotificationArgb, focusColor)
+      assertEquals(palette.breakNotificationArgb, breakColor)
+      assertNotEquals(focusColor, breakColor)
+      assertNotEquals(focusColor, pausedColor)
+      assertNotEquals(breakColor, pausedColor)
+    }
   }
 }

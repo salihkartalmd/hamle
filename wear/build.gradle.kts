@@ -24,8 +24,8 @@ android {
     applicationId = "com.salihkartal.hamle"
     minSdk = 30
     targetSdk = 37
-    versionCode = 4
-    versionName = "0.4.0-beta"
+    versionCode = 5
+    versionName = "0.5.0-beta"
   }
 
   signingConfigs {

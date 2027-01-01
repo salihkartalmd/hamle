@@ -123,8 +123,8 @@ private fun WatchClockScreen(isVisible: Boolean) {
     }
   }
 
-  val focusColor = Color(0xFF246A52)
-  val breakColor = Color(0xFFC25838)
+  val focusColor = Color(state.focusColorArgb)
+  val breakColor = Color(state.breakColorArgb)
   val activeColor = if (state.isFocus) focusColor else breakColor
   val surfaceDark = Color(0xFF1A1D1B)
 

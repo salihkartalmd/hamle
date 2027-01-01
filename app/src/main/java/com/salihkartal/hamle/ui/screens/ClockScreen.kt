@@ -9,7 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -809,17 +808,15 @@ private fun CompactTagPill(
   onClick: () -> Unit,
 ) {
   val colors = LocalHamleColors.current
-  Surface(
-    shape = RoundedCornerShape(10.dp),
-    color = colors.surfaceElevated,
-    border = BorderStroke(1.dp, colors.border),
+  Box(
     modifier = Modifier
-      .widthIn(max = 160.dp)
+      .widthIn(max = 164.dp)
       .clip(RoundedCornerShape(10.dp))
+      .background(colors.surface)
       .clickable(onClick = onClick),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+      modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -852,16 +849,14 @@ private fun CompactModePill(
   onClick: () -> Unit,
 ) {
   val colors = LocalHamleColors.current
-  Surface(
-    shape = RoundedCornerShape(10.dp),
-    color = colors.surface,
-    border = BorderStroke(1.dp, colors.border.copy(alpha = 0.7f)),
+  Box(
     modifier = Modifier
       .clip(RoundedCornerShape(10.dp))
+      .background(colors.surface)
       .clickable(onClick = onClick),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -891,47 +886,36 @@ private fun InlineSessionControls(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    Surface(
-      shape = RoundedCornerShape(10.dp),
-      color = colors.surfaceElevated,
-      border = BorderStroke(1.dp, colors.border),
+    Box(
       modifier = Modifier
         .clip(RoundedCornerShape(10.dp))
-        .clickable(onClick = onTogglePause),
+        .background(colors.surface)
+        .clickable(onClick = onTogglePause)
+        .padding(horizontal = 10.dp, vertical = 7.dp),
+      contentAlignment = Alignment.Center,
     ) {
-      Row(
-        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-      ) {
-        Icon(
-          imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-          contentDescription = if (isPaused) "Devam" else "Duraklat",
-          tint = colors.inkPrimary,
-          modifier = Modifier.size(16.dp),
-        )
-      }
+      Icon(
+        imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+        contentDescription = if (isPaused) "Devam" else "Duraklat",
+        tint = colors.inkPrimary,
+        modifier = Modifier.size(16.dp),
+      )
     }
 
-    Surface(
-      shape = RoundedCornerShape(10.dp),
-      color = colors.surfaceElevated,
-      border = BorderStroke(1.dp, colors.border),
+    Box(
       modifier = Modifier
         .clip(RoundedCornerShape(10.dp))
-        .clickable(onClick = onRequestFinish),
+        .background(colors.surface)
+        .clickable(onClick = onRequestFinish)
+        .padding(horizontal = 10.dp, vertical = 7.dp),
+      contentAlignment = Alignment.Center,
     ) {
-      Row(
-        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.Stop,
-          contentDescription = "Bitir",
-          tint = colors.overtime,
-          modifier = Modifier.size(16.dp),
-        )
-      }
+      Icon(
+        imageVector = Icons.Rounded.Stop,
+        contentDescription = "Bitir",
+        tint = colors.overtime,
+        modifier = Modifier.size(16.dp),
+      )
     }
   }
 }
@@ -970,18 +954,13 @@ private fun ClockPad(
 
   val bgColor by animateColorAsState(
     targetValue = targetBg,
-    animationSpec = tween(220, easing = FastOutSlowInEasing),
+    animationSpec = tween(200, easing = FastOutSlowInEasing),
     label = "padBg",
   )
   val inkColor by animateColorAsState(
     targetValue = targetInk,
-    animationSpec = tween(220, easing = FastOutSlowInEasing),
+    animationSpec = tween(200, easing = FastOutSlowInEasing),
     label = "padInk",
-  )
-  val plungerHeight by animateDpAsState(
-    targetValue = if (isActive) 3.dp else 8.dp,
-    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-    label = "plunger",
   )
 
   val digitsText = HamleAnalytics.formatClockDigits(primaryDurationMs)
@@ -994,37 +973,21 @@ private fun ClockPad(
 
   val interactionSource = remember { MutableInteractionSource() }
 
-  Column(
-    modifier = modifier,
-    horizontalAlignment = Alignment.CenterHorizontally,
+  // Completely flat, flush clock pad sitting directly on the canvas with zero protruding plunger or heavy borders
+  Box(
+    modifier = modifier
+      .clip(RoundedCornerShape(20.dp))
+      .background(bgColor)
+      .clickable(
+        interactionSource = interactionSource,
+        indication = null,
+        onClick = onClick,
+      ),
   ) {
     Box(
       modifier = Modifier
-        .fillMaxWidth(0.32f)
-        .height(plungerHeight)
-        .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-        .background(
-          if (isActive) targetBg.copy(alpha = 0.85f)
-          else colors.border,
-        ),
-    )
-
-    Box(
-      modifier = Modifier
         .fillMaxSize()
-        .clip(RoundedCornerShape(24.dp))
-        .background(bgColor)
-        .border(
-          width = if (isActive) 2.dp else 1.dp,
-          color = if (isActive) inkColor.copy(alpha = 0.22f) else colors.border,
-          shape = RoundedCornerShape(24.dp),
-        )
-        .clickable(
-          interactionSource = interactionSource,
-          indication = null,
-          onClick = onClick,
-        )
-        .padding(horizontal = 22.dp, vertical = 18.dp),
+        .padding(horizontal = 22.dp, vertical = 20.dp),
     ) {
       Row(
         modifier = Modifier
@@ -1037,16 +1000,15 @@ private fun ClockPad(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          // Static dot (zero continuous GPU animation for minimal battery draw)
           Box(
             modifier = Modifier
-              .size(9.dp)
+              .size(8.dp)
               .clip(CircleShape)
               .background(
                 when {
                   isActive -> inkColor
-                  isPausedOnThisSide -> inkColor.copy(alpha = 0.45f)
-                  else -> inkColor.copy(alpha = 0.22f)
+                  isPausedOnThisSide -> inkColor.copy(alpha = 0.5f)
+                  else -> inkColor.copy(alpha = 0.35f)
                 },
               ),
           )
@@ -1062,21 +1024,22 @@ private fun ClockPad(
             Text(
               text = if (isActive) "· ÇALIŞIYOR" else "· DURAKLATILDI",
               style = MaterialTheme.typography.labelSmall,
-              color = inkColor.copy(alpha = 0.78f),
+              color = inkColor.copy(alpha = 0.84f),
             )
           }
         }
 
         if (targetMs != null) {
-          val badgeBg = if (isOverTarget) colors.overtime else inkColor.copy(alpha = 0.16f)
+          val badgeBg = if (isOverTarget) colors.overtime else inkColor.copy(alpha = 0.18f)
           val badgeText = if (isOverTarget) {
             "+${HamleAnalytics.formatClockDigits(blockDurationMs - targetMs)} AŞIM"
           } else {
             "Hedef ${HamleAnalytics.formatHumanDuration(targetMs)}"
           }
-          Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = badgeBg,
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(8.dp))
+              .background(badgeBg),
           ) {
             Text(
               text = badgeText,
@@ -1112,7 +1075,7 @@ private fun ClockPad(
               fontFamily = JetBrainsMono,
               fontSize = 12.sp,
             ),
-            color = inkColor.copy(alpha = 0.75f),
+            color = inkColor.copy(alpha = 0.8f),
           )
         }
       }
@@ -1121,7 +1084,7 @@ private fun ClockPad(
         modifier = Modifier
           .fillMaxWidth()
           .align(Alignment.BottomStart),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -1131,7 +1094,7 @@ private fun ClockPad(
           Text(
             text = secondaryLine,
             style = MaterialTheme.typography.bodyMedium,
-            color = inkColor.copy(alpha = 0.78f),
+            color = inkColor.copy(alpha = 0.82f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -1147,7 +1110,7 @@ private fun ClockPad(
             Text(
               text = actionHint,
               style = MaterialTheme.typography.labelSmall,
-              color = inkColor.copy(alpha = 0.7f),
+              color = inkColor.copy(alpha = 0.74f),
             )
           }
         }
@@ -1163,13 +1126,13 @@ private fun ClockPad(
               .fillMaxWidth()
               .height(3.dp)
               .clip(RoundedCornerShape(2.dp))
-              .background(inkColor.copy(alpha = 0.2f)),
+              .background(inkColor.copy(alpha = 0.24f)),
           ) {
             Box(
               modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(barProgress.coerceAtLeast(0.01f))
-                .background(if (isOverTarget) colors.overtime else inkColor.copy(alpha = 0.85f)),
+                .background(if (isOverTarget) colors.overtime else inkColor.copy(alpha = 0.92f)),
             )
           }
         }

@@ -14,8 +14,15 @@ data class WatchClockState(
   val sessionFocusBaseMs: Long = 0L,
   val sessionBreakBaseMs: Long = 0L,
   val switchCount: Int = 0,
+  val focusColorArgb: Int = DEFAULT_FOCUS_ARGB,
+  val breakColorArgb: Int = DEFAULT_BREAK_ARGB,
   val updatedAtMs: Long = 0L,
-)
+) {
+  companion object {
+    const val DEFAULT_FOCUS_ARGB = 0xFF0E855B.toInt()
+    const val DEFAULT_BREAK_ARGB = 0xFFD9481E.toInt()
+  }
+}
 
 object WatchStateStore {
   private const val PREFS_NAME = "hamle_watch_state"
@@ -38,6 +45,8 @@ object WatchStateStore {
         sessionFocusBaseMs = prefs.getLong("sessionFocusBaseMs", 0L),
         sessionBreakBaseMs = prefs.getLong("sessionBreakBaseMs", 0L),
         switchCount = prefs.getInt("switchCount", 0),
+        focusColorArgb = prefs.getInt("focusColorArgb", WatchClockState.DEFAULT_FOCUS_ARGB),
+        breakColorArgb = prefs.getInt("breakColorArgb", WatchClockState.DEFAULT_BREAK_ARGB),
         updatedAtMs = prefs.getLong("updatedAtMs", 0L),
       )
       _state.value = restored
@@ -59,6 +68,8 @@ object WatchStateStore {
       .putLong("sessionFocusBaseMs", next.sessionFocusBaseMs)
       .putLong("sessionBreakBaseMs", next.sessionBreakBaseMs)
       .putInt("switchCount", next.switchCount)
+      .putInt("focusColorArgb", next.focusColorArgb)
+      .putInt("breakColorArgb", next.breakColorArgb)
       .putLong("updatedAtMs", next.updatedAtMs)
       .apply()
   }

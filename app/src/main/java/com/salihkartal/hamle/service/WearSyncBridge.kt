@@ -11,6 +11,7 @@ import com.salihkartal.hamle.data.HamleAction
 import com.salihkartal.hamle.data.HamleReducer
 import com.salihkartal.hamle.data.HamleRepository
 import com.salihkartal.hamle.data.HamleState
+import com.salihkartal.hamle.ui.theme.colorPairPalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,6 +63,7 @@ object WearSyncBridge {
           }
         }
         val tagName = state.tags.firstOrNull { it.id == (active?.activeTagId ?: state.selectedTagId) }?.name ?: "Genel"
+        val palette = colorPairPalette(state.settings.colorPair, isDark = false)
 
         val request = PutDataMapRequest.create(PATH_STATE).apply {
           dataMap.putBoolean("hasActive", active != null)
@@ -72,6 +74,8 @@ object WearSyncBridge {
           dataMap.putLong("sessionFocusBaseMs", sessionFocusBaseMs)
           dataMap.putLong("sessionBreakBaseMs", sessionBreakBaseMs)
           dataMap.putInt("switchCount", active?.switchCount ?: 0)
+          dataMap.putInt("focusColorArgb", palette.focusNotificationArgb)
+          dataMap.putInt("breakColorArgb", palette.breakNotificationArgb)
           dataMap.putLong("updatedAtMs", System.currentTimeMillis())
         }.asPutDataRequest().setUrgent()
 

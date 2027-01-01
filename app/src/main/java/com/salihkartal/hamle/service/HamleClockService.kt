@@ -23,6 +23,7 @@ import com.salihkartal.hamle.data.HamleAnalytics
 import com.salihkartal.hamle.data.HamleReducer
 import com.salihkartal.hamle.data.HamleRepository
 import com.salihkartal.hamle.data.HamleState
+import com.salihkartal.hamle.ui.theme.notificationAccentArgb
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -195,6 +196,8 @@ class HamleClockService : Service() {
         .setSmallIcon(R.drawable.ic_stat_hamle)
         .setContentTitle("Hamle")
         .setContentText("Çalışma saati yükleniyor…")
+        .setColor(0xFF0E855B.toInt())
+        .setColorized(false)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setLocalOnly(false)
@@ -260,21 +263,33 @@ class HamleClockService : Service() {
         else -> R.drawable.ic_stat_break
       }
 
+      // Keep title concise so SystemUI / One UI Now Bar never collides with the live chronometer
       val title = when {
         active == null -> "Hamle"
-        active.isPaused -> "Duraklatıldı · $tagName"
-        active.activeSide == ClockSide.FOCUS -> "Odak · $tagName"
+        active.isPaused -> "Duraklatıldı"
+        active.activeSide == ClockSide.FOCUS -> "Odak"
         else -> "Mola"
       }
 
-      val subText = if (active != null && active.switchCount > 0) {
-        "${active.switchCount} hamle"
-      } else {
-        "Satranç saati"
+      // Single-line, non-stale secondary context (only shows the non-running side's fixed total)
+      val body = when {
+        active == null -> "Oturum hazır"
+        active.isPaused -> "$tagName · Odak ${HamleAnalytics.formatHumanDuration(snapshot.sessionFocusMs)} · Mola ${HamleAnalytics.formatHumanDuration(snapshot.sessionBreakMs)}"
+        active.activeSide == ClockSide.FOCUS -> {
+          if (snapshot.sessionBreakMs >= 60_000L) {
+            "$tagName · Mola ${HamleAnalytics.formatHumanDuration(snapshot.sessionBreakMs)}"
+          } else {
+            tagName
+          }
+        }
+        else -> {
+          if (snapshot.sessionFocusMs >= 60_000L) {
+            "$tagName · Odak ${HamleAnalytics.formatHumanDuration(snapshot.sessionFocusMs)}"
+          } else {
+            tagName
+          }
+        }
       }
-
-      val body = "Odak ${HamleAnalytics.formatHumanDuration(snapshot.sessionFocusMs)} · " +
-        "Mola ${HamleAnalytics.formatHumanDuration(snapshot.sessionBreakMs)}"
 
       val switchAction = NotificationCompat.Action.Builder(switchIcon, switchLabel, switchIntent).build()
       val pauseAction = NotificationCompat.Action.Builder(R.drawable.ic_stat_hamle, pauseLabel, pauseIntent).build()
@@ -287,21 +302,24 @@ class HamleClockService : Service() {
         .addAction(pauseAction)
         .addAction(finishAction)
 
-      // Calm matte obsidian graphite tint replaces Samsung One UI's glaring default blue
-      // while keeping setColorized(false) as required by Android 16/17 Live Updates.
-      val neutralObsidianColor = 0xFF1F2321.toInt()
+      // Dynamic Live Notification accent matched to the user's chosen Focus / Break color pair
+      // while keeping setColorized(false) as required by Android 16/17 Live Updates promotion.
+      val accentColor = notificationAccentArgb(
+        pairId = state.settings.colorPair,
+        side = active?.activeSide,
+        isPaused = active?.isPaused == true,
+      )
 
       val builder = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(smallIcon)
         .setContentTitle(title)
         .setContentText(body)
-        .setSubText(subText)
         .setContentIntent(openIntent)
         .setDeleteIntent(deleteIntent)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setLocalOnly(WearSyncBridge.hasWatchCompanion)
-        .setColor(neutralObsidianColor)
+        .setColor(accentColor)
         .setColorized(false)
         .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

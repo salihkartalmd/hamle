@@ -78,6 +78,8 @@ object WatchPhoneMessenger {
       sessionFocusBaseMs = dataMap.getLong("sessionFocusBaseMs", 0L),
       sessionBreakBaseMs = dataMap.getLong("sessionBreakBaseMs", 0L),
       switchCount = dataMap.getInt("switchCount", 0),
+      focusColorArgb = dataMap.getInt("focusColorArgb", WatchClockState.DEFAULT_FOCUS_ARGB),
+      breakColorArgb = dataMap.getInt("breakColorArgb", WatchClockState.DEFAULT_BREAK_ARGB),
       updatedAtMs = dataMap.getLong("updatedAtMs", System.currentTimeMillis()),
     )
     WatchStateStore.save(context, next)

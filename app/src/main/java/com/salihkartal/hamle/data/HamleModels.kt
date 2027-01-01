@@ -24,10 +24,10 @@ enum class ThemeMode(val label: String) {
 
 @Serializable
 enum class ColorPairId(val label: String) {
-  FOREST_CLAY("Orman & Toprak"),
+  FOREST_CLAY("Zümrüt & Mercan"),
   COBALT_AMBER("Kobalt & Kehribar"),
-  INK_VERMILION("Mürekkep & Vermilyon"),
-  SAGE_ROSE("Adaçayı & Kil"),
+  INK_VERMILION("Çivit & Kızıl"),
+  SAGE_ROSE("Turkuaz & Mürdüm"),
 }
 
 @Serializable

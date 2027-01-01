@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.salihkartal.hamle.R
+import com.salihkartal.hamle.data.ClockSide
 import com.salihkartal.hamle.data.ColorPairId
 import com.salihkartal.hamle.data.ThemeMode
 
@@ -42,6 +43,8 @@ data class ColorPairPalette(
   val breakOnActive: Color,
   val breakMutedBg: Color,
   val breakMutedInk: Color,
+  val focusNotificationArgb: Int,
+  val breakNotificationArgb: Int,
 )
 
 @Immutable
@@ -58,100 +61,130 @@ data class HamleColors(
   val pair: ColorPairPalette,
 )
 
+fun notificationAccentArgb(
+  pairId: ColorPairId,
+  side: ClockSide?,
+  isPaused: Boolean,
+): Int {
+  if (side == null || isPaused) return 0xFF3E444C.toInt()
+  val palette = colorPairPalette(pairId, isDark = false)
+  return if (side == ClockSide.FOCUS) palette.focusNotificationArgb else palette.breakNotificationArgb
+}
+
 fun colorPairPalette(pairId: ColorPairId, isDark: Boolean): ColorPairPalette = when (pairId) {
+  // Zümrüt & Mercan — belirgin, canlı ve yüksek kontrastlı
   ColorPairId.FOREST_CLAY -> if (!isDark) {
     ColorPairPalette(
-      focusActive = Color(0xFF1E5643),
-      focusOnActive = Color(0xFFF6F4EE),
-      focusMutedBg = Color(0xFFE6E9E3),
-      focusMutedInk = Color(0xFF28463B),
-      breakActive = Color(0xFFB85334),
-      breakOnActive = Color(0xFFFFF8F5),
-      breakMutedBg = Color(0xFFEEE4DF),
-      breakMutedInk = Color(0xFF6B3626),
+      focusActive = Color(0xFF0E855B),
+      focusOnActive = Color(0xFFFFFFFF),
+      focusMutedBg = Color(0xFFE1EFE9),
+      focusMutedInk = Color(0xFF0B5A3E),
+      breakActive = Color(0xFFD9481E),
+      breakOnActive = Color(0xFFFFFFFF),
+      breakMutedBg = Color(0xFFF6E6E0),
+      breakMutedInk = Color(0xFF8C2B10),
+      focusNotificationArgb = 0xFF0E855B.toInt(),
+      breakNotificationArgb = 0xFFD9481E.toInt(),
     )
   } else {
     ColorPairPalette(
-      focusActive = Color(0xFF246A52),
-      focusOnActive = Color(0xFFF5F4EE),
-      focusMutedBg = Color(0xFF151D1A),
-      focusMutedInk = Color(0xFF9AC5B3),
-      breakActive = Color(0xFFC25838),
-      breakOnActive = Color(0xFFFFF7F4),
-      breakMutedBg = Color(0xFF1F1614),
-      breakMutedInk = Color(0xFFE3A38F),
+      focusActive = Color(0xFF109466),
+      focusOnActive = Color(0xFFFFFFFF),
+      focusMutedBg = Color(0xFF111D18),
+      focusMutedInk = Color(0xFF7AD6B3),
+      breakActive = Color(0xFFE04E22),
+      breakOnActive = Color(0xFFFFFFFF),
+      breakMutedBg = Color(0xFF21130F),
+      breakMutedInk = Color(0xFFF79B7D),
+      focusNotificationArgb = 0xFF0E855B.toInt(),
+      breakNotificationArgb = 0xFFD9481E.toInt(),
     )
   }
 
+  // Kobalt & Kehribar — keskin mavi ve sıcak doygun kehribar
   ColorPairId.COBALT_AMBER -> if (!isDark) {
     ColorPairPalette(
-      focusActive = Color(0xFF204B8C),
-      focusOnActive = Color(0xFFF5F7FB),
-      focusMutedBg = Color(0xFFE3E8F0),
-      focusMutedInk = Color(0xFF263E63),
-      breakActive = Color(0xFFB9781A),
-      breakOnActive = Color(0xFFFFFBF2),
-      breakMutedBg = Color(0xFFF0E9DC),
-      breakMutedInk = Color(0xFF6B4B19),
+      focusActive = Color(0xFF1D5CD6),
+      focusOnActive = Color(0xFFFFFFFF),
+      focusMutedBg = Color(0xFFE1E9F8),
+      focusMutedInk = Color(0xFF163D8C),
+      breakActive = Color(0xFFC45E00),
+      breakOnActive = Color(0xFFFFFFFF),
+      breakMutedBg = Color(0xFFF7EBDC),
+      breakMutedInk = Color(0xFF7D3B00),
+      focusNotificationArgb = 0xFF1D5CD6.toInt(),
+      breakNotificationArgb = 0xFFC45E00.toInt(),
     )
   } else {
     ColorPairPalette(
-      focusActive = Color(0xFF2C60AE),
-      focusOnActive = Color(0xFFF4F7FC),
-      focusMutedBg = Color(0xFF141A24),
-      focusMutedInk = Color(0xFF9BB8E3),
-      breakActive = Color(0xFFC7831F),
-      breakOnActive = Color(0xFFFFFBF2),
-      breakMutedBg = Color(0xFF211B12),
-      breakMutedInk = Color(0xFFE8C17F),
+      focusActive = Color(0xFF276AF0),
+      focusOnActive = Color(0xFFFFFFFF),
+      focusMutedBg = Color(0xFF101827),
+      focusMutedInk = Color(0xFF8AB5FF),
+      breakActive = Color(0xFFD16604),
+      breakOnActive = Color(0xFFFFFFFF),
+      breakMutedBg = Color(0xFF22160C),
+      breakMutedInk = Color(0xFFFAB975),
+      focusNotificationArgb = 0xFF1D5CD6.toInt(),
+      breakNotificationArgb = 0xFFC45E00.toInt(),
     )
   }
 
+  // Çivit & Kızıl — güçlü indigo ve keskin kızıl
   ColorPairId.INK_VERMILION -> if (!isDark) {
     ColorPairPalette(
-      focusActive = Color(0xFF1F2326),
-      focusOnActive = Color(0xFFF5F3ED),
-      focusMutedBg = Color(0xFFE5E4DF),
-      focusMutedInk = Color(0xFF2F3438),
-      breakActive = Color(0xFFD44B27),
-      breakOnActive = Color(0xFFFFF8F5),
-      breakMutedBg = Color(0xFFF1E3DE),
-      breakMutedInk = Color(0xFF7B311E),
+      focusActive = Color(0xFF4338CA),
+      focusOnActive = Color(0xFFFFFFFF),
+      focusMutedBg = Color(0xFFE6E5F9),
+      focusMutedInk = Color(0xFF2D248C),
+      breakActive = Color(0xFFD62424),
+      breakOnActive = Color(0xFFFFFFFF),
+      breakMutedBg = Color(0xFFF8E3E3),
+      breakMutedInk = Color(0xFF8E1616),
+      focusNotificationArgb = 0xFF4338CA.toInt(),
+      breakNotificationArgb = 0xFFD62424.toInt(),
     )
   } else {
     ColorPairPalette(
-      focusActive = Color(0xFF2E3439),
-      focusOnActive = Color(0xFFF4F3EE),
-      focusMutedBg = Color(0xFF16181A),
-      focusMutedInk = Color(0xFFC2C8CE),
-      breakActive = Color(0xFFDC5430),
-      breakOnActive = Color(0xFFFFF8F5),
-      breakMutedBg = Color(0xFF221512),
-      breakMutedInk = Color(0xFFF09E87),
+      focusActive = Color(0xFF564AE8),
+      focusOnActive = Color(0xFFFFFFFF),
+      focusMutedBg = Color(0xFF151329),
+      focusMutedInk = Color(0xFFA8A0FF),
+      breakActive = Color(0xFFE23232),
+      breakOnActive = Color(0xFFFFFFFF),
+      breakMutedBg = Color(0xFF241111),
+      breakMutedInk = Color(0xFFFF8F8F),
+      focusNotificationArgb = 0xFF4338CA.toInt(),
+      breakNotificationArgb = 0xFFD62424.toInt(),
     )
   }
 
+  // Turkuaz & Mürdüm — parlak petrol ve canlı mürdüm
   ColorPairId.SAGE_ROSE -> if (!isDark) {
     ColorPairPalette(
-      focusActive = Color(0xFF446B5C),
-      focusOnActive = Color(0xFFF6F5F0),
-      focusMutedBg = Color(0xFFE6EBE8),
-      focusMutedInk = Color(0xFF334E44),
-      breakActive = Color(0xFF9E4E5D),
-      breakOnActive = Color(0xFFFFF6F8),
-      breakMutedBg = Color(0xFFEEE3E6),
-      breakMutedInk = Color(0xFF63323C),
+      focusActive = Color(0xFF0B7D88),
+      focusOnActive = Color(0xFFFFFFFF),
+      focusMutedBg = Color(0xFFDFEFF1),
+      focusMutedInk = Color(0xFF085159),
+      breakActive = Color(0xFFC2185B),
+      breakOnActive = Color(0xFFFFFFFF),
+      breakMutedBg = Color(0xFFF6E2EB),
+      breakMutedInk = Color(0xFF7D0E3A),
+      focusNotificationArgb = 0xFF0B7D88.toInt(),
+      breakNotificationArgb = 0xFFC2185B.toInt(),
     )
   } else {
     ColorPairPalette(
-      focusActive = Color(0xFF4E7C6B),
-      focusOnActive = Color(0xFFF5F6F1),
-      focusMutedBg = Color(0xFF161E1B),
-      focusMutedInk = Color(0xFFA7C9BC),
-      breakActive = Color(0xFFB55D6E),
-      breakOnActive = Color(0xFFFFF6F8),
-      breakMutedBg = Color(0xFF201518),
-      breakMutedInk = Color(0xFFE0A2AE),
+      focusActive = Color(0xFF0E909C),
+      focusOnActive = Color(0xFFFFFFFF),
+      focusMutedBg = Color(0xFF0F1D1F),
+      focusMutedInk = Color(0xFF7AD9E3),
+      breakActive = Color(0xFFD6246B),
+      breakOnActive = Color(0xFFFFFFFF),
+      breakMutedBg = Color(0xFF231019),
+      breakMutedInk = Color(0xFFF78FB8),
+      focusNotificationArgb = 0xFF0B7D88.toInt(),
+      breakNotificationArgb = 0xFFC2185B.toInt(),
     )
   }
 }

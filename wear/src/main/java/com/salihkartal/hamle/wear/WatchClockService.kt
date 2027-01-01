@@ -159,11 +159,28 @@ class WatchClockService : Service() {
 
       val smallIcon = if (state.isFocus) R.drawable.ic_stat_focus else R.drawable.ic_stat_break
       val title = when {
-        state.isPaused -> "Duraklatıldı · ${state.tagName}"
-        state.isFocus -> "Odak · ${state.tagName}"
+        state.isPaused -> "Duraklatıldı"
+        state.isFocus -> "Odak"
         else -> "Mola"
       }
-      val body = "Odak ${formatShortDuration(state.sessionFocusBaseMs)} · Mola ${formatShortDuration(state.sessionBreakBaseMs)}"
+      val body = when {
+        state.isPaused -> "${state.tagName} · Odak ${formatShortDuration(state.sessionFocusBaseMs)} · Mola ${formatShortDuration(state.sessionBreakBaseMs)}"
+        state.isFocus -> if (state.sessionBreakBaseMs >= 60_000L) {
+          "${state.tagName} · Mola ${formatShortDuration(state.sessionBreakBaseMs)}"
+        } else {
+          state.tagName
+        }
+        else -> if (state.sessionFocusBaseMs >= 60_000L) {
+          "${state.tagName} · Odak ${formatShortDuration(state.sessionFocusBaseMs)}"
+        } else {
+          state.tagName
+        }
+      }
+      val accentColor = when {
+        state.isPaused -> 0xFF3E444C.toInt()
+        state.isFocus -> state.focusColorArgb
+        else -> state.breakColorArgb
+      }
 
       val builder = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(smallIcon)
@@ -173,7 +190,7 @@ class WatchClockService : Service() {
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setLocalOnly(true)
-        .setColor(0xFF1F2321.toInt())
+        .setColor(accentColor)
         .setColorized(false)
         .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
