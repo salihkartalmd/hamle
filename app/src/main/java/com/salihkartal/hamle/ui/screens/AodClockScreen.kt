@@ -36,6 +36,8 @@ import com.salihkartal.hamle.data.HamleAnalytics
 import com.salihkartal.hamle.data.HamleState
 import com.salihkartal.hamle.ui.theme.JetBrainsMono
 import com.salihkartal.hamle.ui.theme.LocalHamleColors
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -61,7 +63,16 @@ fun AodClockScreen(
 
   val colors = LocalHamleColors.current
   val haptic = LocalHapticFeedback.current
-  val snapshot = remember(state, nowMs) { HamleAnalytics.computeLiveClock(state, nowMs) }
+  val zoneId = ZoneId.systemDefault()
+  val today = remember(nowMs / 60_000L) {
+    Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
+  }
+  val baseline = remember(state.segments, state.activeSession?.sessionId, today) {
+    HamleAnalytics.computeClockBaseline(state, today, zoneId)
+  }
+  val snapshot = remember(baseline, state.activeSession, state.settings, nowMs) {
+    HamleAnalytics.computeLiveClockFromBaseline(baseline, state, nowMs)
+  }
   val active = state.activeSession
   val currentTagId = active?.activeTagId ?: state.selectedTagId
   val tagName = state.tags.firstOrNull { it.id == currentTagId }?.name ?: "Genel"

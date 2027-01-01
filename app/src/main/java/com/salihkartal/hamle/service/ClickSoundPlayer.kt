@@ -46,11 +46,14 @@ object ClickSoundPlayer {
           .setTransferMode(AudioTrack.MODE_STATIC)
           .setBufferSizeInBytes(pcm.size * 2)
           .build()
-        track.write(pcm, 0, pcm.size)
-        track.play()
-        kotlinx.coroutines.delay(DURATION_MS.toLong() + 40L)
-        track.stop()
-        track.release()
+        try {
+          track.write(pcm, 0, pcm.size)
+          track.play()
+          kotlinx.coroutines.delay(DURATION_MS.toLong() + 40L)
+        } finally {
+          runCatching { track.stop() }
+          runCatching { track.release() }
+        }
       }
     }
   }

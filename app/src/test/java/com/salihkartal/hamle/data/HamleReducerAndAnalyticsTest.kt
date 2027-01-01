@@ -1,5 +1,6 @@
 package com.salihkartal.hamle.data
 
+import com.salihkartal.hamle.ui.AodBrightnessCurve
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -193,5 +194,41 @@ class HamleReducerAndAnalyticsTest {
 
     state = HamleReducer.reduce(state, HamleAction.DeleteSegment(segId), ::nextId)
     assertTrue(state.segments.isEmpty())
+  }
+
+  @Test
+  fun aodAutoBrightnessCurveIsMonotonicAndWithinSafeRange() {
+    val dark = AodBrightnessCurve.luxToScreenBrightness(0f)
+    val dim = AodBrightnessCurve.luxToScreenBrightness(10f)
+    val desk = AodBrightnessCurve.luxToScreenBrightness(150f)
+    val bright = AodBrightnessCurve.luxToScreenBrightness(1_500f)
+    val sun = AodBrightnessCurve.luxToScreenBrightness(25_000f)
+
+    assertEquals(AodBrightnessCurve.MIN_BRIGHTNESS, dark, 0.001f)
+    assertTrue(dark < dim && dim < desk && desk < bright && bright <= sun)
+    assertTrue(sun <= AodBrightnessCurve.MAX_BRIGHTNESS + 0.001f)
+  }
+
+  @Test
+  fun fastBaselineClockMatchesFullDaySummaryAcrossMidnight() {
+    val zone = ZoneId.of("Europe/Istanbul")
+    val day1 = LocalDate.of(2027, 1, 1)
+    val day2 = LocalDate.of(2027, 1, 2)
+    val segStart = day1.atTime(23, 30).atZone(zone).toInstant().toEpochMilli()
+    val switchAt = day1.atTime(23, 50).atZone(zone).toInstant().toEpochMilli()
+    val nowMs = day2.atTime(0, 15).atZone(zone).toInstant().toEpochMilli()
+
+    var state = HamleState()
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, segStart), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.BREAK, switchAt), ::nextId)
+
+    val baseline = HamleAnalytics.computeClockBaseline(state, day2, zone)
+    val fast = HamleAnalytics.computeLiveClockFromBaseline(baseline, state, nowMs)
+    val full = HamleAnalytics.summarizeDay(state, day2, nowMs, zone)
+
+    assertEquals(full.focusMs, fast.todayFocusMs)
+    assertEquals(full.breakMs, fast.todayBreakMs)
+    assertEquals(15 * 60_000L, fast.todayBreakMs)
+    assertEquals(25 * 60_000L, fast.sessionBreakMs)
   }
 }

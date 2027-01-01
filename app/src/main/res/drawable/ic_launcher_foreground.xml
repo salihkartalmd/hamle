@@ -1,36 +1,84 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
   android:width="108dp"
   android:height="108dp"
   android:viewportWidth="108"
   android:viewportHeight="108">
-  <!-- Chess clock body: dual plungers on top + split dial -->
-  <!-- Left plunger (pressed) -->
+
+  <!-- Precision hairline dial ring -->
   <path
-    android:fillColor="#1E5643"
-    android:pathData="M31,32h16a3,3 0 0,1 3,3v3H28v-3a3,3 0 0,1 3,-3z" />
-  <!-- Right plunger (raised) -->
+    android:pathData="M54,21 A33,33 0 1,0 54,87 A33,33 0 1,0 54,21 Z"
+    android:strokeColor="#F4F0E6"
+    android:strokeAlpha="0.12"
+    android:strokeWidth="0.9" />
+
+  <!-- Precision diagonal seesaw beam (architectural 'H' + chess-clock balance) -->
   <path
-    android:fillColor="#B85334"
-    android:pathData="M61,27h16a3,3 0 0,1 3,3v8H58v-8a3,3 0 0,1 3,-3z" />
-  <!-- Main body frame -->
+    android:pathData="M47,50.3 L61,55.1 L61,57.7 L47,52.9 Z"
+    android:fillAlpha="0.72">
+    <aapt:attr name="android:fillColor">
+      <gradient
+        android:type="linear"
+        android:startX="47"
+        android:startY="51.6"
+        android:endX="61"
+        android:endY="56.4"
+        android:startColor="#F2EDE2"
+        android:endColor="#E38B6B" />
+    </aapt:attr>
+  </path>
+
+  <!-- Center fulcrum jewel -->
   <path
-    android:fillColor="#171614"
-    android:pathData="M24,38h60a8,8 0 0,1 8,8v28a8,8 0 0,1 -8,8H24a8,8 0 0,1 -8,-8V46a8,8 0 0,1 8,-8z" />
-  <!-- Left Focus dial -->
+    android:pathData="M54,51.9 A2.1,2.1 0 1,0 54,56.1 A2.1,2.1 0 1,0 54,51.9 Z"
+    android:fillColor="#F5F2EA"
+    android:fillAlpha="0.88" />
+
+  <!-- Left Monolith (Focus — elevated warm alabaster) -->
+  <path android:pathData="M40,31 C43.87,31 47,34.13 47,38 L47,64 C47,67.87 43.87,71 40,71 C36.13,71 33,67.87 33,64 L33,38 C33,34.13 36.13,31 40,31 Z">
+    <aapt:attr name="android:fillColor">
+      <gradient
+        android:type="linear"
+        android:startX="40"
+        android:startY="31"
+        android:endX="40"
+        android:endY="71"
+        android:startColor="#FCF9F3"
+        android:endColor="#E4DDD0" />
+    </aapt:attr>
+  </path>
+
+  <!-- Active Focus emerald jewel indicator -->
+  <path android:pathData="M40,36.2 A3.0,3.0 0 1,0 40,42.2 A3.0,3.0 0 1,0 40,36.2 Z">
+    <aapt:attr name="android:fillColor">
+      <gradient
+        android:type="linear"
+        android:startX="40"
+        android:startY="36.2"
+        android:endX="40"
+        android:endY="42.2"
+        android:startColor="#298465"
+        android:endColor="#195641" />
+    </aapt:attr>
+  </path>
+
+  <!-- Right Monolith (Break — tactilely pressed terracotta-copper) -->
+  <path android:pathData="M68,37 C71.87,37 75,40.13 75,44 L75,70 C75,73.87 71.87,77 68,77 C64.13,77 61,73.87 61,70 L61,44 C61,40.13 64.13,37 68,37 Z">
+    <aapt:attr name="android:fillColor">
+      <gradient
+        android:type="linear"
+        android:startX="68"
+        android:startY="37"
+        android:endX="68"
+        android:endY="77"
+        android:startColor="#E3754F"
+        android:endColor="#B5492A" />
+    </aapt:attr>
+  </path>
+
+  <!-- Resting counterbalance champagne dot -->
   <path
-    android:fillColor="#1E5643"
-    android:pathData="M24,44h26a3,3 0 0,1 3,3v26a3,3 0 0,1 -3,3H24a3,3 0 0,1 -3,-3V47a3,3 0 0,1 3,-3z" />
-  <!-- Right Break dial -->
-  <path
-    android:fillColor="#B85334"
-    android:pathData="M58,44h26a3,3 0 0,1 3,3v26a3,3 0 0,1 -3,3H58a3,3 0 0,1 -3,-3V47a3,3 0 0,1 3,-3z" />
-  <!-- Left dial hand / indicator dot -->
-  <path
-    android:fillColor="#F3F1EA"
-    android:pathData="M37,54a6,6 0 1,0 0,12a6,6 0 1,0 0,-12z" />
-  <!-- Right dial subtle bar -->
-  <path
-    android:fillColor="#F3F1EA"
-    android:fillAlpha="0.85"
-    android:pathData="M65,58h12a2,2 0 0,1 0,4H65a2,2 0 0,1 0,-4z" />
+    android:pathData="M68,65.8 A3.0,3.0 0 1,0 68,71.8 A3.0,3.0 0 1,0 68,65.8 Z"
+    android:fillColor="#FAF5EE"
+    android:fillAlpha="0.65" />
 </vector>

@@ -48,12 +48,71 @@ data class DaySummary(
   val focusRatio: Float get() = if (totalMs > 0L) focusMs.toFloat() / totalMs.toFloat() else 0f
 }
 
+data class ClockStaticBaseline(
+  val dayStartMs: Long,
+  val dayEndMs: Long,
+  val closedSessionFocusMs: Long,
+  val closedSessionBreakMs: Long,
+  val closedTodayFocusMs: Long,
+  val closedTodayBreakMs: Long,
+)
+
 object HamleAnalytics {
 
-  fun computeLiveClock(
+  private val CLOCK_TIME_FMT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("HH:mm", Locale.forLanguageTag("tr-TR"))
+  private val CSV_DT_FMT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
+
+  /**
+   * Precomputes closed-segment totals once per state/day change so 1 Hz clock ticks run in O(1)
+   * with zero collection allocations.
+   */
+  fun computeClockBaseline(
+    state: HamleState,
+    date: LocalDate,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+  ): ClockStaticBaseline {
+    val dayStartMs = date.atStartOfDay(zoneId).toInstant().toEpochMilli()
+    val dayEndMs = date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+    val activeSessionId = state.activeSession?.sessionId
+
+    var sessionFocusMs = 0L
+    var sessionBreakMs = 0L
+    var todayFocusMs = 0L
+    var todayBreakMs = 0L
+
+    for (seg in state.segments) {
+      if (activeSessionId != null && seg.sessionId == activeSessionId) {
+        if (seg.side == ClockSide.FOCUS) sessionFocusMs += seg.durationMs
+        else sessionBreakMs += seg.durationMs
+      }
+      if (seg.endMs > dayStartMs && seg.startMs < dayEndMs) {
+        val clampedStart = maxOf(seg.startMs, dayStartMs)
+        val clampedEnd = minOf(seg.endMs, dayEndMs)
+        val overlap = (clampedEnd - clampedStart).coerceAtLeast(0L)
+        if (seg.side == ClockSide.FOCUS) todayFocusMs += overlap
+        else todayBreakMs += overlap
+      }
+    }
+
+    return ClockStaticBaseline(
+      dayStartMs = dayStartMs,
+      dayEndMs = dayEndMs,
+      closedSessionFocusMs = sessionFocusMs,
+      closedSessionBreakMs = sessionBreakMs,
+      closedTodayFocusMs = todayFocusMs,
+      closedTodayBreakMs = todayBreakMs,
+    )
+  }
+
+  /**
+   * O(1) tick computation using a cached [ClockStaticBaseline].
+   */
+  fun computeLiveClockFromBaseline(
+    baseline: ClockStaticBaseline,
     state: HamleState,
     nowMs: Long,
-    zoneId: ZoneId = ZoneId.systemDefault(),
   ): LiveClockSnapshot {
     val active = state.activeSession
     val currentBlockMs = if (active != null && !active.isPaused) {
@@ -62,23 +121,23 @@ object HamleAnalytics {
       0L
     }
 
-    var sessionFocusMs = 0L
-    var sessionBreakMs = 0L
-    if (active != null) {
-      state.segments.forEach { seg ->
-        if (seg.sessionId == active.sessionId) {
-          if (seg.side == ClockSide.FOCUS) sessionFocusMs += seg.durationMs
-          else sessionBreakMs += seg.durationMs
-        }
-      }
-      if (!active.isPaused) {
-        if (active.activeSide == ClockSide.FOCUS) sessionFocusMs += currentBlockMs
-        else sessionBreakMs += currentBlockMs
+    var sessionFocusMs = baseline.closedSessionFocusMs
+    var sessionBreakMs = baseline.closedSessionBreakMs
+    var todayFocusMs = baseline.closedTodayFocusMs
+    var todayBreakMs = baseline.closedTodayBreakMs
+
+    if (active != null && !active.isPaused && nowMs > active.segmentStartedAtMs) {
+      if (active.activeSide == ClockSide.FOCUS) sessionFocusMs += currentBlockMs
+      else sessionBreakMs += currentBlockMs
+
+      val clampedStart = maxOf(active.segmentStartedAtMs, baseline.dayStartMs)
+      val clampedEnd = minOf(nowMs, baseline.dayEndMs)
+      if (clampedEnd > clampedStart) {
+        val liveTodayMs = clampedEnd - clampedStart
+        if (active.activeSide == ClockSide.FOCUS) todayFocusMs += liveTodayMs
+        else todayBreakMs += liveTodayMs
       }
     }
-
-    val today = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
-    val todaySummary = summarizeDay(state, today, nowMs, zoneId)
 
     val targetMs: Long? = when {
       active == null -> null
@@ -104,13 +163,23 @@ object HamleAnalytics {
       sessionFocusMs = sessionFocusMs,
       sessionBreakMs = sessionBreakMs,
       currentBlockMs = currentBlockMs,
-      todayFocusMs = todaySummary.focusMs,
-      todayBreakMs = todaySummary.breakMs,
+      todayFocusMs = todayFocusMs,
+      todayBreakMs = todayBreakMs,
       activeSide = active?.activeSide,
       isPaused = active?.isPaused ?: false,
       targetDurationMs = targetMs,
       isOverTarget = isOverTarget,
     )
+  }
+
+  fun computeLiveClock(
+    state: HamleState,
+    nowMs: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+  ): LiveClockSnapshot {
+    val today = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
+    val baseline = computeClockBaseline(state, today, zoneId)
+    return computeLiveClockFromBaseline(baseline, state, nowMs)
   }
 
   fun summarizeDay(
@@ -242,18 +311,16 @@ object HamleAnalytics {
   }
 
   fun formatClockTime(epochMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): String {
-    val formatter = DateTimeFormatter.ofPattern("HH:mm", Locale.forLanguageTag("tr-TR"))
-    return Instant.ofEpochMilli(epochMs).atZone(zoneId).format(formatter)
+    return Instant.ofEpochMilli(epochMs).atZone(zoneId).format(CLOCK_TIME_FMT)
   }
 
   fun exportCsv(state: HamleState, zoneId: ZoneId = ZoneId.systemDefault()): String {
     val tagMap = state.tags.associateBy { it.id }
-    val dtFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
     val sb = StringBuilder()
     sb.appendLine("id,session_id,side,tag,start_time,end_time,duration_seconds")
     state.segments.forEach { seg ->
-      val startStr = Instant.ofEpochMilli(seg.startMs).atZone(zoneId).format(dtFmt)
-      val endStr = Instant.ofEpochMilli(seg.endMs).atZone(zoneId).format(dtFmt)
+      val startStr = Instant.ofEpochMilli(seg.startMs).atZone(zoneId).format(CSV_DT_FMT)
+      val endStr = Instant.ofEpochMilli(seg.endMs).atZone(zoneId).format(CSV_DT_FMT)
       val tagName = seg.tagId?.let { tagMap[it]?.name ?: it } ?: ""
       val escapedTag = "\"${tagName.replace("\"", "\"\"")}\""
       sb.appendLine("${seg.id},${seg.sessionId},${seg.side.name},$escapedTag,$startStr,$endStr,${seg.durationMs / 1000L}")

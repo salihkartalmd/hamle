@@ -1,6 +1,8 @@
 package com.salihkartal.hamle.ui.screens
 
 import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,17 +15,25 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -42,6 +52,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +73,10 @@ import com.salihkartal.hamle.data.HamleAnalytics
 import com.salihkartal.hamle.data.HamleSettings
 import com.salihkartal.hamle.data.HamleState
 import com.salihkartal.hamle.data.ThemeMode
+import com.salihkartal.hamle.ui.components.ProgressiveBlurEdge
+import com.salihkartal.hamle.ui.components.ProgressiveBlurEdgeVeil
+import com.salihkartal.hamle.ui.components.progressiveBlurSource
+import com.salihkartal.hamle.ui.components.rememberProgressiveBlurSource
 import com.salihkartal.hamle.ui.theme.JetBrainsMono
 import com.salihkartal.hamle.ui.theme.LocalHamleColors
 import com.salihkartal.hamle.ui.theme.colorPairPalette
@@ -71,10 +86,12 @@ import com.salihkartal.hamle.ui.theme.colorPairPalette
 fun SettingsScreen(
   state: HamleState,
   canPostPromotedNotifications: Boolean,
+  isIgnoringBatteryOptimizations: Boolean,
   onBack: () -> Unit,
   onUpdateSettings: ((HamleSettings) -> HamleSettings) -> Unit,
   onToggleNotification: (Boolean) -> Unit,
   onOpenPromotedNotificationSettings: () -> Unit,
+  onOpenBatteryOptimizationSettings: () -> Unit,
   onAddTag: (String, Long) -> Unit,
   onDeleteTag: (String) -> Unit,
   onExportJson: () -> Unit,
@@ -85,25 +102,38 @@ fun SettingsScreen(
   val settings = state.settings
   var showAddTagDialog by remember { mutableStateOf(false) }
 
-  LazyColumn(
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    item {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        IconButton(onClick = onBack) {
-          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri", tint = colors.inkPrimary)
-        }
-        Text(
-          text = "Ayarlar",
-          style = MaterialTheme.typography.headlineMedium,
-          color = colors.inkPrimary,
-        )
-      }
+  val listState = rememberLazyListState()
+  val blurSource = rememberProgressiveBlurSource()
+  val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  val headerHeight = 56.dp
+
+  val topBlurTarget by remember {
+    derivedStateOf {
+      if (listState.firstVisibleItemIndex > 0) 1f
+      else (listState.firstVisibleItemScrollOffset / 48f).coerceIn(0f, 1f)
     }
+  }
+  val bottomBlurTarget by remember {
+    derivedStateOf { if (listState.canScrollForward) 1f else 0f }
+  }
+  val topBlurStrength by animateFloatAsState(topBlurTarget, tween(180), label = "settingsTopBlur")
+  val bottomBlurStrength by animateFloatAsState(bottomBlurTarget, tween(220), label = "settingsBottomBlur")
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+      state = listState,
+      modifier = Modifier
+        .fillMaxSize()
+        .progressiveBlurSource(blurSource),
+      contentPadding = PaddingValues(
+        start = 16.dp,
+        end = 16.dp,
+        top = statusBarTop + headerHeight + 10.dp,
+        bottom = navBarBottom + 24.dp,
+      ),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
 
     // Appearance section
     item {
@@ -274,7 +304,7 @@ fun SettingsScreen(
         HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
         SwitchRow(
           title = "Canlı bildirim (Live Updates)",
-          subtitle = "Durum çubuğu ve kilit ekranında canlı akan kronometre",
+          subtitle = "Durum çubuğu, kilit ekranı ve Wear OS saatinde canlı kronometre",
           checked = settings.liveNotificationEnabled,
           onCheckedChange = onToggleNotification,
         )
@@ -283,8 +313,17 @@ fun SettingsScreen(
           ActionRow(
             icon = Icons.Rounded.NotificationsActive,
             title = "Live Updates promosyon iznini aç",
-            subtitle = "Durum çubuğu canlı hapı için sistem ayarından izin ver",
+            subtitle = "Durum çubuğu ve saat canlı hapı için sistem ayarından izin ver",
             onClick = onOpenPromotedNotificationSettings,
+          )
+        }
+        if (!isIgnoringBatteryOptimizations) {
+          HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+          ActionRow(
+            icon = Icons.Rounded.BatterySaver,
+            title = "24 saat arka plan pil kısıtlamasını kaldır",
+            subtitle = "Kesintisiz sayaç için Hamle’yi ‘Sınırsız’ yap (arka planda 0 uyandırma kullanır)",
+            onClick = onOpenBatteryOptimizationSettings,
           )
         }
         HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
@@ -300,16 +339,25 @@ fun SettingsScreen(
     // Always-On Display settings
     item {
       SettingsCard(title = "ALWAYS-ON MODU (PİL DOSTU)") {
-        StepperRow(
-          title = "AOD ekran parlaklığı",
-          valueText = "%${settings.aodBrightnessPercent}",
-          onDecrease = {
-            onUpdateSettings { it.copy(aodBrightnessPercent = (it.aodBrightnessPercent - 2).coerceAtLeast(4)) }
-          },
-          onIncrease = {
-            onUpdateSettings { it.copy(aodBrightnessPercent = (it.aodBrightnessPercent + 2).coerceAtMost(26)) }
-          },
+        SwitchRow(
+          title = "Otomatik parlaklık",
+          subtitle = "Ortam ışığına göre %3 – %55 aralığında pil dostu otomatik parlaklık",
+          checked = settings.aodAutoBrightness,
+          onCheckedChange = { checked -> onUpdateSettings { it.copy(aodAutoBrightness = checked) } },
         )
+        if (!settings.aodAutoBrightness) {
+          HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+          StepperRow(
+            title = "Sabit AOD parlaklığı",
+            valueText = "%${settings.aodBrightnessPercent}",
+            onDecrease = {
+              onUpdateSettings { it.copy(aodBrightnessPercent = (it.aodBrightnessPercent - 2).coerceAtLeast(4)) }
+            },
+            onIncrease = {
+              onUpdateSettings { it.copy(aodBrightnessPercent = (it.aodBrightnessPercent + 2).coerceAtMost(26)) }
+            },
+          )
+        }
         HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
         SwitchRow(
           title = "AOD modunda saniyeyi göster",
@@ -434,6 +482,48 @@ fun SettingsScreen(
         )
       }
     }
+  }
+
+    // Top progressive blur veil behind floating header
+    ProgressiveBlurEdgeVeil(
+      sourceLayer = blurSource,
+      edge = ProgressiveBlurEdge.TOP,
+      surfaceColor = colors.canvas,
+      height = statusBarTop + headerHeight + 24.dp,
+      strength = topBlurStrength,
+      modifier = Modifier.align(Alignment.TopCenter),
+    )
+
+    // Floating Settings header
+    Row(
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .height(headerHeight)
+        .padding(horizontal = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      IconButton(onClick = onBack) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri", tint = colors.inkPrimary)
+      }
+      Text(
+        text = "Ayarlar",
+        style = MaterialTheme.typography.headlineMedium,
+        color = colors.inkPrimary,
+      )
+    }
+
+    // Bottom progressive blur edge softener above gesture bar
+    ProgressiveBlurEdgeVeil(
+      sourceLayer = blurSource,
+      edge = ProgressiveBlurEdge.BOTTOM,
+      surfaceColor = colors.canvas,
+      height = navBarBottom + 36.dp,
+      strength = bottomBlurStrength,
+      modifier = Modifier.align(Alignment.BottomCenter),
+    )
   }
 
   if (showAddTagDialog) {

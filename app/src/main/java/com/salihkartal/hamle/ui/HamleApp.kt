@@ -1,9 +1,11 @@
 package com.salihkartal.hamle.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -12,17 +14,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.salihkartal.hamle.service.HamleClockService
 import com.salihkartal.hamle.ui.screens.AodClockScreen
 import com.salihkartal.hamle.ui.screens.ClockScreen
@@ -41,15 +47,24 @@ enum class HamleDestination {
 fun HamleApp(viewModel: HamleViewModel) {
   val colors = LocalHamleColors.current
   val context = LocalContext.current
+  val activity = context as? Activity
   val config = LocalConfiguration.current
   val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+  val isLoaded by viewModel.isLoaded.collectAsState()
   val state by viewModel.state.collectAsState()
   val nowMs by viewModel.nowMs.collectAsState()
   val selectedDate by viewModel.selectedDate.collectAsState()
   val isAod by viewModel.isAodMode.collectAsState()
 
   var destination by rememberSaveable { mutableStateOf(HamleDestination.CLOCK) }
+  // Bumped on ON_RESUME so Settings status indicators refresh immediately after returning from system settings
+  var resumeTick by remember { mutableIntStateOf(0) }
+
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    resumeTick++
+    viewModel.syncLiveNotification()
+  }
 
   BackHandler(enabled = !isAod && destination != HamleDestination.CLOCK) {
     destination = HamleDestination.CLOCK
@@ -58,9 +73,29 @@ fun HamleApp(viewModel: HamleViewModel) {
   val notificationPermLauncher = rememberLauncherForActivityResult(
     ActivityResultContracts.RequestPermission(),
   ) { granted ->
-    viewModel.updateSettings { it.copy(liveNotificationEnabled = granted) }
+    viewModel.updateSettings {
+      it.copy(
+        liveNotificationEnabled = granted,
+        hasPromptedNotificationPermission = true,
+      )
+    }
     if (!granted) {
-      Toast.makeText(context, "Bildirim izni verilmedi", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, "Bildirim izni verilmedi — Ayarlar’dan açabilirsin", Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  // Request notification permission automatically on first launch (Android 13+)
+  LaunchedEffect(isLoaded, state.settings.hasPromptedNotificationPermission) {
+    if (!isLoaded || state.settings.hasPromptedNotificationPermission) return@LaunchedEffect
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      if (HamleClockService.hasNotificationPermission(context)) {
+        viewModel.updateSettings { it.copy(hasPromptedNotificationPermission = true) }
+      } else {
+        viewModel.updateSettings { it.copy(hasPromptedNotificationPermission = true) }
+        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+      }
+    } else {
+      viewModel.updateSettings { it.copy(hasPromptedNotificationPermission = true) }
     }
   }
 
@@ -126,16 +161,21 @@ fun HamleApp(viewModel: HamleViewModel) {
     return
   }
 
+  val canPostPromoted = remember(resumeTick) { HamleClockService.canPostPromoted(context) }
+  val isIgnoringBatteryOpt = remember(resumeTick) {
+    val pm = context.getSystemService(PowerManager::class.java)
+    pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+  }
+
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(colors.canvas)
-      .statusBarsPadding()
-      .navigationBarsPadding(),
+      .background(colors.canvas),
   ) {
     when (destination) {
       HamleDestination.CLOCK -> ClockScreen(
         state = state,
+        isLoaded = isLoaded,
         nowMs = nowMs,
         isLandscape = isLandscape,
         onTapSide = viewModel::tapSide,
@@ -162,12 +202,27 @@ fun HamleApp(viewModel: HamleViewModel) {
 
       HamleDestination.SETTINGS -> SettingsScreen(
         state = state,
-        canPostPromotedNotifications = HamleClockService.canPostPromoted(context),
+        canPostPromotedNotifications = canPostPromoted,
+        isIgnoringBatteryOptimizations = isIgnoringBatteryOpt,
         onBack = { destination = HamleDestination.CLOCK },
         onUpdateSettings = viewModel::updateSettings,
         onToggleNotification = { enabled ->
           if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (HamleClockService.hasNotificationPermission(context)) {
+              viewModel.updateSettings { it.copy(liveNotificationEnabled = true) }
+            } else {
+              val canAskAgain = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+              if (!state.settings.hasPromptedNotificationPermission || canAskAgain) {
+                notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              } else {
+                // Permanently denied earlier — route directly to system notification settings
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                  putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+                runCatching { context.startActivity(intent) }
+              }
+            }
           } else {
             viewModel.updateSettings { it.copy(liveNotificationEnabled = enabled) }
           }
@@ -179,6 +234,10 @@ fun HamleApp(viewModel: HamleViewModel) {
             }
             runCatching { context.startActivity(intent) }
           }
+        },
+        onOpenBatteryOptimizationSettings = {
+          val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+          runCatching { context.startActivity(intent) }
         },
         onAddTag = viewModel::addTag,
         onDeleteTag = viewModel::deleteTag,

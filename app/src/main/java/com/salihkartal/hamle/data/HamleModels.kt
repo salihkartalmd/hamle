@@ -78,8 +78,10 @@ data class HamleSettings(
   val tapActiveToSwitch: Boolean = false,
   val autoClosePausedHours: Int = 4,
   val aodShowSeconds: Boolean = false,
+  val aodAutoBrightness: Boolean = true,
   val aodBrightnessPercent: Int = 8,
   val hasSeenAodHint: Boolean = false,
+  val hasPromptedNotificationPermission: Boolean = false,
 )
 
 @Serializable

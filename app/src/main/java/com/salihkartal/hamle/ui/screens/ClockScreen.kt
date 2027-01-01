@@ -18,14 +18,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -69,11 +71,14 @@ import com.salihkartal.hamle.data.StudyTag
 import com.salihkartal.hamle.data.TimerMode
 import com.salihkartal.hamle.ui.theme.JetBrainsMono
 import com.salihkartal.hamle.ui.theme.LocalHamleColors
+import java.time.Instant
+import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ClockScreen(
   state: HamleState,
+  isLoaded: Boolean,
   nowMs: Long,
   isLandscape: Boolean,
   onTapSide: (ClockSide) -> Unit,
@@ -88,7 +93,17 @@ fun ClockScreen(
 ) {
   val colors = LocalHamleColors.current
   val haptic = LocalHapticFeedback.current
-  val snapshot = remember(state, nowMs) { HamleAnalytics.computeLiveClock(state, nowMs) }
+  val zoneId = ZoneId.systemDefault()
+  val today = remember(nowMs / 60_000L) {
+    Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
+  }
+  val baseline = remember(state.segments, state.activeSession?.sessionId, today) {
+    HamleAnalytics.computeClockBaseline(state, today, zoneId)
+  }
+  val snapshot = remember(baseline, state.activeSession, state.settings, nowMs) {
+    HamleAnalytics.computeLiveClockFromBaseline(baseline, state, nowMs)
+  }
+
   val active = state.activeSession
   val activeMode = active?.mode ?: state.settings.defaultMode
   val currentTagId = active?.activeTagId ?: state.selectedTagId
@@ -97,6 +112,14 @@ fun ClockScreen(
   var showTagSheet by remember { mutableStateOf(false) }
   var showModeSheet by remember { mutableStateOf(false) }
   var showFinishConfirm by remember { mutableStateOf(false) }
+
+  val showAodHint = isLoaded && !state.settings.hasSeenAodHint
+  val hasModalOverlay = showAodHint || showTagSheet || showModeSheet || showFinishConfirm
+  val overlayBlur by animateDpAsState(
+    targetValue = if (hasModalOverlay) 12.dp else 0.dp,
+    animationSpec = tween(220),
+    label = "clockModalBlur",
+  )
 
   val triggerTap: (ClockSide) -> Unit = { side ->
     if (state.settings.hapticEnabled) {
@@ -108,59 +131,70 @@ fun ClockScreen(
   val goalMs = state.settings.dailyGoalMinutes.coerceAtLeast(30) * 60_000L
   val goalFraction = (snapshot.todayFocusMs.toFloat() / goalMs.toFloat()).coerceIn(0f, 1f)
 
+  // Only attach RenderEffect blur when a modal is actually open (0 GPU overhead while clock ticks)
+  val contentBlurModifier = if (overlayBlur > 0.5.dp) Modifier.blur(overlayBlur) else Modifier
+
   Box(modifier = Modifier.fillMaxSize()) {
-    if (isLandscape) {
-      LandscapeClockLayout(
-        state = state,
-        snapshot = snapshot,
-        activeMode = activeMode,
-        currentTag = currentTag,
-        goalFraction = goalFraction,
-        onTapSide = triggerTap,
-        onTogglePause = {
-          if (state.settings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          onTogglePause()
-        },
-        onRequestFinish = {
-          val totalSession = snapshot.sessionFocusMs + snapshot.sessionBreakMs
-          if (totalSession >= 60_000L) showFinishConfirm = true else onFinishSession()
-        },
-        onOpenTagPicker = { showTagSheet = true },
-        onOpenModePicker = { showModeSheet = true },
-        onEnterAod = onEnterAod,
-        onOpenDay = onOpenDay,
-        onOpenSettings = onOpenSettings,
-      )
-    } else {
-      PortraitClockLayout(
-        state = state,
-        snapshot = snapshot,
-        activeMode = activeMode,
-        currentTag = currentTag,
-        goalFraction = goalFraction,
-        onTapSide = triggerTap,
-        onTogglePause = {
-          if (state.settings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          onTogglePause()
-        },
-        onRequestFinish = {
-          val totalSession = snapshot.sessionFocusMs + snapshot.sessionBreakMs
-          if (totalSession >= 60_000L) showFinishConfirm = true else onFinishSession()
-        },
-        onOpenTagPicker = { showTagSheet = true },
-        onOpenModePicker = { showModeSheet = true },
-        onEnterAod = onEnterAod,
-        onOpenDay = onOpenDay,
-        onOpenSettings = onOpenSettings,
-      )
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .then(contentBlurModifier)
+        .statusBarsPadding()
+        .navigationBarsPadding(),
+    ) {
+      if (isLandscape) {
+        LandscapeClockLayout(
+          state = state,
+          snapshot = snapshot,
+          activeMode = activeMode,
+          currentTag = currentTag,
+          goalFraction = goalFraction,
+          onTapSide = triggerTap,
+          onTogglePause = {
+            if (state.settings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onTogglePause()
+          },
+          onRequestFinish = {
+            val totalSession = snapshot.sessionFocusMs + snapshot.sessionBreakMs
+            if (totalSession >= 60_000L) showFinishConfirm = true else onFinishSession()
+          },
+          onOpenTagPicker = { showTagSheet = true },
+          onOpenModePicker = { showModeSheet = true },
+          onEnterAod = onEnterAod,
+          onOpenDay = onOpenDay,
+          onOpenSettings = onOpenSettings,
+        )
+      } else {
+        PortraitClockLayout(
+          state = state,
+          snapshot = snapshot,
+          activeMode = activeMode,
+          currentTag = currentTag,
+          goalFraction = goalFraction,
+          onTapSide = triggerTap,
+          onTogglePause = {
+            if (state.settings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onTogglePause()
+          },
+          onRequestFinish = {
+            val totalSession = snapshot.sessionFocusMs + snapshot.sessionBreakMs
+            if (totalSession >= 60_000L) showFinishConfirm = true else onFinishSession()
+          },
+          onOpenTagPicker = { showTagSheet = true },
+          onOpenModePicker = { showModeSheet = true },
+          onEnterAod = onEnterAod,
+          onOpenDay = onOpenDay,
+          onOpenSettings = onOpenSettings,
+        )
+      }
     }
 
     // One-time subtle onboarding hint for the hidden Always-On trigger
-    if (!state.settings.hasSeenAodHint) {
+    if (showAodHint) {
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(Color.Black.copy(alpha = 0.45f))
+          .background(Color.Black.copy(alpha = 0.36f))
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
@@ -186,7 +220,7 @@ fun ClockScreen(
               color = colors.inkPrimary,
             )
             Text(
-              text = "En az şarjla masa saati gibi kullanmak için üst soldaki HAMLE yazısına dokun — ekran saf siyah Always-On moduna geçer.",
+              text = "En az şarjla masa saati gibi kullanmak için üst soldaki HAMLE yazısına dokun — ekran otomatik parlaklıklı saf siyah Always-On moduna geçer.",
               style = MaterialTheme.typography.bodyLarge,
               color = colors.inkSecondary,
             )
@@ -431,14 +465,21 @@ private fun PortraitClockLayout(
     modifier = Modifier
       .fillMaxSize()
       .padding(horizontal = 16.dp, vertical = 10.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     ClockTopStrip(
+      currentTag = currentTag,
       activeMode = activeMode,
       todayFocusMs = snapshot.todayFocusMs,
       dailyGoalMinutes = state.settings.dailyGoalMinutes,
       goalFraction = goalFraction,
+      hasSession = active != null,
+      isPaused = active?.isPaused ?: false,
+      isLandscape = false,
+      onOpenTagPicker = onOpenTagPicker,
       onOpenModePicker = onOpenModePicker,
+      onTogglePause = onTogglePause,
+      onRequestFinish = onRequestFinish,
       onEnterAod = onEnterAod,
       onOpenDay = onOpenDay,
       onOpenSettings = onOpenSettings,
@@ -454,7 +495,7 @@ private fun PortraitClockLayout(
       secondaryLine = if (active != null) {
         "Bugün ${HamleAnalytics.formatHumanDuration(snapshot.todayFocusMs)} · ${currentTag.name}"
       } else {
-        "Bugünkü odak · Başlamak için dokun"
+        "Bugünkü odak · ${currentTag.name}"
       },
       targetMs = if (active?.activeSide == ClockSide.FOCUS) snapshot.targetDurationMs else null,
       isOverTarget = active?.activeSide == ClockSide.FOCUS && snapshot.isOverTarget,
@@ -464,16 +505,6 @@ private fun PortraitClockLayout(
         .fillMaxWidth()
         .weight(focusWeight),
       onClick = { onTapSide(ClockSide.FOCUS) },
-    )
-
-    ClockControlBridge(
-      currentTag = currentTag,
-      hasSession = active != null,
-      isPaused = active?.isPaused ?: false,
-      switchCount = active?.switchCount ?: 0,
-      onOpenTagPicker = onOpenTagPicker,
-      onTogglePause = onTogglePause,
-      onRequestFinish = onRequestFinish,
     )
 
     ClockPad(
@@ -486,7 +517,7 @@ private fun PortraitClockLayout(
       secondaryLine = if (active != null) {
         "Bugün mola ${HamleAnalytics.formatHumanDuration(snapshot.todayBreakMs)}"
       } else {
-        "Bugünkü mola · Mola da ölçülür"
+        "Bugünkü mola"
       },
       targetMs = if (active?.activeSide == ClockSide.BREAK) snapshot.targetDurationMs else null,
       isOverTarget = active?.activeSide == ClockSide.BREAK && snapshot.isOverTarget,
@@ -524,33 +555,23 @@ private fun LandscapeClockLayout(
       .padding(horizontal = 16.dp, vertical = 10.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      ClockTopStrip(
-        activeMode = activeMode,
-        todayFocusMs = snapshot.todayFocusMs,
-        dailyGoalMinutes = state.settings.dailyGoalMinutes,
-        goalFraction = goalFraction,
-        onOpenModePicker = onOpenModePicker,
-        onEnterAod = onEnterAod,
-        onOpenDay = onOpenDay,
-        onOpenSettings = onOpenSettings,
-        modifier = Modifier.weight(1f),
-      )
-      ClockControlBridge(
-        currentTag = currentTag,
-        hasSession = active != null,
-        isPaused = active?.isPaused ?: false,
-        switchCount = active?.switchCount ?: 0,
-        onOpenTagPicker = onOpenTagPicker,
-        onTogglePause = onTogglePause,
-        onRequestFinish = onRequestFinish,
-        compact = true,
-      )
-    }
+    ClockTopStrip(
+      currentTag = currentTag,
+      activeMode = activeMode,
+      todayFocusMs = snapshot.todayFocusMs,
+      dailyGoalMinutes = state.settings.dailyGoalMinutes,
+      goalFraction = goalFraction,
+      hasSession = active != null,
+      isPaused = active?.isPaused ?: false,
+      isLandscape = true,
+      onOpenTagPicker = onOpenTagPicker,
+      onOpenModePicker = onOpenModePicker,
+      onTogglePause = onTogglePause,
+      onRequestFinish = onRequestFinish,
+      onEnterAod = onEnterAod,
+      onOpenDay = onOpenDay,
+      onOpenSettings = onOpenSettings,
+    )
 
     Row(
       modifier = Modifier
@@ -599,108 +620,140 @@ private fun LandscapeClockLayout(
 
 @Composable
 private fun ClockTopStrip(
+  currentTag: StudyTag,
   activeMode: TimerMode,
   todayFocusMs: Long,
   dailyGoalMinutes: Int,
   goalFraction: Float,
+  hasSession: Boolean,
+  isPaused: Boolean,
+  isLandscape: Boolean,
+  onOpenTagPicker: () -> Unit,
   onOpenModePicker: () -> Unit,
+  onTogglePause: () -> Unit,
+  onRequestFinish: () -> Unit,
   onEnterAod: () -> Unit,
   onOpenDay: () -> Unit,
   onOpenSettings: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalHamleColors.current
-  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        // Subtle hidden trigger for Always-On Display (no explicit label)
-        Text(
-          text = "HAMLE",
-          style = MaterialTheme.typography.titleMedium.copy(
-            letterSpacing = 2.4.sp,
-            fontWeight = FontWeight.Bold,
-          ),
-          color = colors.inkPrimary,
-          modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(
-              interactionSource = remember { MutableInteractionSource() },
-              indication = null,
-              onClick = onEnterAod,
-            )
-            .padding(vertical = 4.dp, horizontal = 2.dp),
-        )
 
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = colors.surfaceElevated,
-          border = BorderStroke(1.dp, colors.border),
-          modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onOpenModePicker),
+  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (isLandscape) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-          ) {
-            Text(
-              text = activeMode.label,
-              style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-              color = colors.inkPrimary,
+          HamleWordmarkTrigger(onEnterAod = onEnterAod)
+          CompactTagPill(tag = currentTag, onClick = onOpenTagPicker)
+          CompactModePill(mode = activeMode, onClick = onOpenModePicker)
+        }
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (hasSession) {
+            InlineSessionControls(
+              isPaused = isPaused,
+              onTogglePause = onTogglePause,
+              onRequestFinish = onRequestFinish,
             )
+          }
+          Text(
+            text = "${HamleAnalytics.formatHumanDuration(todayFocusMs)} / ${HamleAnalytics.formatHumanDuration(dailyGoalMinutes * 60_000L)}",
+            style = MaterialTheme.typography.labelLarge.copy(
+              fontFamily = JetBrainsMono,
+              fontSize = 11.sp,
+            ),
+            color = colors.inkSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+          )
+          IconButton(onClick = onOpenDay, modifier = Modifier.size(34.dp)) {
             Icon(
-              imageVector = Icons.Rounded.KeyboardArrowDown,
-              contentDescription = "Mod değiştir",
+              imageVector = Icons.Rounded.CalendarToday,
+              contentDescription = "Günüm",
               tint = colors.inkSecondary,
-              modifier = Modifier.size(15.dp),
+              modifier = Modifier.size(19.dp),
+            )
+          }
+          IconButton(onClick = onOpenSettings, modifier = Modifier.size(34.dp)) {
+            Icon(
+              imageVector = Icons.Rounded.Tune,
+              contentDescription = "Ayarlar",
+              tint = colors.inkSecondary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+      }
+    } else {
+      // Portrait Row 1: Wordmark + Goal readout + Day/Settings icons
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        HamleWordmarkTrigger(onEnterAod = onEnterAod)
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = "${HamleAnalytics.formatHumanDuration(todayFocusMs)} / ${HamleAnalytics.formatHumanDuration(dailyGoalMinutes * 60_000L)}",
+            style = MaterialTheme.typography.labelLarge.copy(
+              fontFamily = JetBrainsMono,
+              fontSize = 11.sp,
+            ),
+            color = colors.inkSecondary,
+            modifier = Modifier.padding(end = 4.dp),
+          )
+          IconButton(onClick = onOpenDay, modifier = Modifier.size(34.dp)) {
+            Icon(
+              imageVector = Icons.Rounded.CalendarToday,
+              contentDescription = "Günüm",
+              tint = colors.inkSecondary,
+              modifier = Modifier.size(19.dp),
+            )
+          }
+          IconButton(onClick = onOpenSettings, modifier = Modifier.size(34.dp)) {
+            Icon(
+              imageVector = Icons.Rounded.Tune,
+              contentDescription = "Ayarlar",
+              tint = colors.inkSecondary,
+              modifier = Modifier.size(20.dp),
             )
           }
         }
       }
 
+      // Portrait Row 2: Compact top category & mode selector + active session controls (when running)
       Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = "${HamleAnalytics.formatHumanDuration(todayFocusMs)} / ${HamleAnalytics.formatHumanDuration(dailyGoalMinutes * 60_000L)}",
-          style = MaterialTheme.typography.labelLarge.copy(
-            fontFamily = JetBrainsMono,
-            fontSize = 11.sp,
-          ),
-          color = colors.inkSecondary,
-          modifier = Modifier.padding(end = 4.dp),
-        )
-
-        IconButton(
-          onClick = onOpenDay,
-          modifier = Modifier.size(34.dp),
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.weight(1f),
         ) {
-          Icon(
-            imageVector = Icons.Rounded.CalendarToday,
-            contentDescription = "Günüm",
-            tint = colors.inkSecondary,
-            modifier = Modifier.size(19.dp),
-          )
+          CompactTagPill(tag = currentTag, onClick = onOpenTagPicker)
+          CompactModePill(mode = activeMode, onClick = onOpenModePicker)
         }
 
-        IconButton(
-          onClick = onOpenSettings,
-          modifier = Modifier.size(34.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Tune,
-            contentDescription = "Ayarlar",
-            tint = colors.inkSecondary,
-            modifier = Modifier.size(20.dp),
+        if (hasSession) {
+          InlineSessionControls(
+            isPaused = isPaused,
+            onTogglePause = onTogglePause,
+            onRequestFinish = onRequestFinish,
           )
         }
       }
@@ -729,137 +782,154 @@ private fun ClockTopStrip(
 }
 
 @Composable
-private fun ClockControlBridge(
-  currentTag: StudyTag,
-  hasSession: Boolean,
-  isPaused: Boolean,
-  switchCount: Int,
-  onOpenTagPicker: () -> Unit,
-  onTogglePause: () -> Unit,
-  onRequestFinish: () -> Unit,
-  compact: Boolean = false,
+private fun HamleWordmarkTrigger(onEnterAod: () -> Unit) {
+  val colors = LocalHamleColors.current
+  // Subtle hidden trigger for Always-On Display (no explicit label)
+  Text(
+    text = "HAMLE",
+    style = MaterialTheme.typography.titleMedium.copy(
+      letterSpacing = 2.4.sp,
+      fontWeight = FontWeight.Bold,
+    ),
+    color = colors.inkPrimary,
+    modifier = Modifier
+      .clip(RoundedCornerShape(8.dp))
+      .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClick = onEnterAod,
+      )
+      .padding(vertical = 4.dp, horizontal = 2.dp),
+  )
+}
+
+@Composable
+private fun CompactTagPill(
+  tag: StudyTag,
+  onClick: () -> Unit,
 ) {
   val colors = LocalHamleColors.current
-
   Surface(
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(10.dp),
     color = colors.surfaceElevated,
     border = BorderStroke(1.dp, colors.border),
-    modifier = if (compact) Modifier else Modifier.fillMaxWidth(),
+    modifier = Modifier
+      .widthIn(max = 160.dp)
+      .clip(RoundedCornerShape(10.dp))
+      .clickable(onClick = onClick),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Box(
+        modifier = Modifier
+          .size(8.dp)
+          .clip(CircleShape)
+          .background(Color(tag.colorHex)),
+      )
+      Text(
+        text = tag.name,
+        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+        color = colors.inkPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Icon(
+        imageVector = Icons.Rounded.KeyboardArrowDown,
+        contentDescription = "Kategori seç",
+        tint = colors.inkSecondary,
+        modifier = Modifier.size(14.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun CompactModePill(
+  mode: TimerMode,
+  onClick: () -> Unit,
+) {
+  val colors = LocalHamleColors.current
+  Surface(
+    shape = RoundedCornerShape(10.dp),
+    color = colors.surface,
+    border = BorderStroke(1.dp, colors.border.copy(alpha = 0.7f)),
+    modifier = Modifier
+      .clip(RoundedCornerShape(10.dp))
+      .clickable(onClick = onClick),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(
+        text = mode.label,
+        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+        color = colors.inkSecondary,
+      )
+      Icon(
+        imageVector = Icons.Rounded.KeyboardArrowDown,
+        contentDescription = "Mod değiştir",
+        tint = colors.inkMuted,
+        modifier = Modifier.size(14.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun InlineSessionControls(
+  isPaused: Boolean,
+  onTogglePause: () -> Unit,
+  onRequestFinish: () -> Unit,
+) {
+  val colors = LocalHamleColors.current
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = colors.surfaceElevated,
+      border = BorderStroke(1.dp, colors.border),
+      modifier = Modifier
+        .clip(RoundedCornerShape(10.dp))
+        .clickable(onClick = onTogglePause),
     ) {
       Row(
-        modifier = Modifier
-          .clip(RoundedCornerShape(10.dp))
-          .background(colors.surface)
-          .clickable(onClick = onOpenTagPicker)
-          .padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        Box(
-          modifier = Modifier
-            .size(9.dp)
-            .clip(CircleShape)
-            .background(Color(currentTag.colorHex)),
-        )
-        Text(
-          text = currentTag.name,
-          style = MaterialTheme.typography.labelLarge,
-          color = colors.inkPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
         Icon(
-          imageVector = Icons.Rounded.KeyboardArrowDown,
-          contentDescription = "Etiket seç",
-          tint = colors.inkSecondary,
+          imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+          contentDescription = if (isPaused) "Devam" else "Duraklat",
+          tint = colors.inkPrimary,
           modifier = Modifier.size(16.dp),
         )
       }
+    }
 
-      if (compact) Spacer(modifier = Modifier.width(8.dp))
-
-      if (hasSession) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          if (!compact && switchCount > 0) {
-            Text(
-              text = "$switchCount hamle",
-              style = MaterialTheme.typography.labelSmall,
-              color = colors.inkMuted,
-            )
-          }
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border),
-            modifier = Modifier
-              .clip(RoundedCornerShape(10.dp))
-              .clickable(onClick = onTogglePause),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              Icon(
-                imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                contentDescription = if (isPaused) "Devam" else "Duraklat",
-                tint = colors.inkPrimary,
-                modifier = Modifier.size(18.dp),
-              )
-              if (!compact) {
-                Text(
-                  text = if (isPaused) "Devam" else "Duraklat",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = colors.inkPrimary,
-                )
-              }
-            }
-          }
-
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border),
-            modifier = Modifier
-              .clip(RoundedCornerShape(10.dp))
-              .clickable(onClick = onRequestFinish),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Stop,
-                contentDescription = "Bitir",
-                tint = colors.overtime,
-                modifier = Modifier.size(18.dp),
-              )
-              if (!compact) {
-                Text(
-                  text = "Bitir",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = colors.overtime,
-                )
-              }
-            }
-          }
-        }
-      } else if (!compact) {
-        Text(
-          text = "Odak ya da Mola’ya dokun",
-          style = MaterialTheme.typography.bodyMedium,
-          color = colors.inkMuted,
-          modifier = Modifier.padding(end = 6.dp),
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = colors.surfaceElevated,
+      border = BorderStroke(1.dp, colors.border),
+      modifier = Modifier
+        .clip(RoundedCornerShape(10.dp))
+        .clickable(onClick = onRequestFinish),
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Stop,
+          contentDescription = "Bitir",
+          tint = colors.overtime,
+          modifier = Modifier.size(16.dp),
         )
       }
     }

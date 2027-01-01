@@ -1,5 +1,7 @@
 package com.salihkartal.hamle.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -12,15 +14,21 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +69,10 @@ import com.salihkartal.hamle.data.DayTimelineSlice
 import com.salihkartal.hamle.data.HamleAnalytics
 import com.salihkartal.hamle.data.HamleState
 import com.salihkartal.hamle.data.StudyTag
+import com.salihkartal.hamle.ui.components.ProgressiveBlurEdge
+import com.salihkartal.hamle.ui.components.ProgressiveBlurEdgeVeil
+import com.salihkartal.hamle.ui.components.progressiveBlurSource
+import com.salihkartal.hamle.ui.components.rememberProgressiveBlurSource
 import com.salihkartal.hamle.ui.theme.JetBrainsMono
 import com.salihkartal.hamle.ui.theme.LocalHamleColors
 import java.time.Instant
@@ -83,11 +96,13 @@ fun DayScreen(
 ) {
   val colors = LocalHamleColors.current
   val zoneId = ZoneId.systemDefault()
-  val today = remember(nowMs) { Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate() }
-  val summary = remember(state, selectedDate, nowMs) {
+  // Minute-bucketed analytics: DayScreen displays minute precision, so avoid recomputing 7 days at 1 Hz
+  val minuteBucketMs = (nowMs / 60_000L) * 60_000L
+  val today = remember(minuteBucketMs) { Instant.ofEpochMilli(minuteBucketMs).atZone(zoneId).toLocalDate() }
+  val summary = remember(state, selectedDate, minuteBucketMs) {
     HamleAnalytics.summarizeDay(state, selectedDate, nowMs, zoneId)
   }
-  val weekSummaries = remember(state, today, nowMs) {
+  val weekSummaries = remember(state, today, minuteBucketMs) {
     HamleAnalytics.summarizeLast7Days(state, today, nowMs, zoneId)
   }
   val tagMap = remember(state.tags) { state.tags.associateBy { it.id } }
@@ -96,173 +111,224 @@ fun DayScreen(
   var showAddManual by remember { mutableStateOf(false) }
 
   val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM EEEE", Locale.forLanguageTag("tr-TR")) }
+  val listState = rememberLazyListState()
+  val blurSource = rememberProgressiveBlurSource()
 
-  LazyColumn(
-    modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    // Date navigation header
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri", tint = colors.inkPrimary)
-          }
-          IconButton(onClick = { onSelectDate(selectedDate.minusDays(1)) }) {
-            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Önceki gün", tint = colors.inkPrimary)
-          }
-          Column(
-            modifier = Modifier
-              .clip(RoundedCornerShape(8.dp))
-              .clickable(enabled = selectedDate != today) { onSelectDate(today) }
-              .padding(horizontal = 6.dp, vertical = 2.dp),
+  val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  val headerHeight = 60.dp
+
+  val topBlurTarget by remember {
+    derivedStateOf {
+      if (listState.firstVisibleItemIndex > 0) 1f
+      else (listState.firstVisibleItemScrollOffset / 48f).coerceIn(0f, 1f)
+    }
+  }
+  val bottomBlurTarget by remember {
+    derivedStateOf { if (listState.canScrollForward) 1f else 0f }
+  }
+  val topBlurStrength by animateFloatAsState(topBlurTarget, tween(180), label = "dayTopBlur")
+  val bottomBlurStrength by animateFloatAsState(bottomBlurTarget, tween(220), label = "dayBottomBlur")
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+      state = listState,
+      modifier = Modifier
+        .fillMaxSize()
+        .progressiveBlurSource(blurSource),
+      contentPadding = PaddingValues(
+        start = 16.dp,
+        end = 16.dp,
+        top = statusBarTop + headerHeight + 10.dp,
+        bottom = navBarBottom + 24.dp,
+      ),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      // Hero Split Summary Card
+      item {
+        DaySummaryHeroCard(
+          summary = summary,
+          dailyGoalMinutes = state.settings.dailyGoalMinutes,
+        )
+      }
+
+      // 24-hour timeline strip
+      item {
+        DayTimelineCard(
+          summary = summary,
+          tagMap = tagMap,
+        )
+      }
+
+      // Tag distribution card
+      if (summary.tagBreakdowns.isNotEmpty()) {
+        item {
+          TagBreakdownCard(summary = summary)
+        }
+      }
+
+      // Last 7 days bar chart
+      item {
+        WeeklyChartCard(
+          week = weekSummaries,
+          selectedDate = selectedDate,
+          dailyGoalMinutes = state.settings.dailyGoalMinutes,
+          onSelectDate = onSelectDate,
+        )
+      }
+
+      // Segment history header
+      item {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "ZAMAN BLOKLARI (${summary.slices.size})",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.inkMuted,
+          )
+          Text(
+            text = "Düzenlemek için dokun",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.inkMuted,
+          )
+        }
+      }
+
+      if (summary.slices.isEmpty()) {
+        item {
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = colors.surfaceElevated,
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier.fillMaxWidth(),
           ) {
-            Text(
-              text = if (selectedDate == today) "Bugün" else selectedDate.format(dateFormatter),
-              style = MaterialTheme.typography.headlineMedium.copy(fontSize = 19.sp),
-              color = colors.inkPrimary,
-            )
-            if (selectedDate == today) {
+            Column(
+              modifier = Modifier.padding(24.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
               Text(
-                text = selectedDate.format(dateFormatter),
+                text = "Bu gün henüz kayıt yok",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.inkPrimary,
+              )
+              Text(
+                text = "Saat ekranında Odak’a dokunduğunda bloklar burada görünecek.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkSecondary,
               )
             }
           }
-          IconButton(
-            onClick = { if (selectedDate.isBefore(today)) onSelectDate(selectedDate.plusDays(1)) },
-            enabled = selectedDate.isBefore(today),
-          ) {
-            Icon(
-              Icons.Rounded.ChevronRight,
-              contentDescription = "Sonraki gün",
-              tint = if (selectedDate.isBefore(today)) colors.inkPrimary else colors.inkMuted.copy(alpha = 0.4f),
-            )
-          }
         }
+      } else {
+        items(summary.slices.reversed(), key = { "${it.segmentId}-${it.startMs}" }) { slice ->
+          SegmentRowItem(
+            slice = slice,
+            tag = slice.tagId?.let { tagMap[it] },
+            onClick = {
+              if (!slice.isLive) {
+                editingSlice = slice
+              }
+            },
+          )
+        }
+      }
 
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = colors.surfaceElevated,
-          border = BorderStroke(1.dp, colors.border),
+      item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+
+    // Top progressive blur veil behind floating header
+    ProgressiveBlurEdgeVeil(
+      sourceLayer = blurSource,
+      edge = ProgressiveBlurEdge.TOP,
+      surfaceColor = colors.canvas,
+      height = statusBarTop + headerHeight + 24.dp,
+      strength = topBlurStrength,
+      modifier = Modifier.align(Alignment.TopCenter),
+    )
+
+    // Floating date navigation header
+    Row(
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .height(headerHeight)
+        .padding(horizontal = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) {
+          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri", tint = colors.inkPrimary)
+        }
+        IconButton(onClick = { onSelectDate(selectedDate.minusDays(1)) }) {
+          Icon(Icons.Rounded.ChevronLeft, contentDescription = "Önceki gün", tint = colors.inkPrimary)
+        }
+        Column(
           modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { showAddManual = true },
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = selectedDate != today) { onSelectDate(today) }
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(16.dp))
-            Text("Blok", style = MaterialTheme.typography.labelLarge, color = colors.inkPrimary)
-          }
-        }
-      }
-    }
-
-    // Hero Split Summary Card
-    item {
-      DaySummaryHeroCard(
-        summary = summary,
-        dailyGoalMinutes = state.settings.dailyGoalMinutes,
-      )
-    }
-
-    // 24-hour timeline strip
-    item {
-      DayTimelineCard(
-        summary = summary,
-        tagMap = tagMap,
-      )
-    }
-
-    // Tag distribution card
-    if (summary.tagBreakdowns.isNotEmpty()) {
-      item {
-        TagBreakdownCard(summary = summary)
-      }
-    }
-
-    // Last 7 days bar chart
-    item {
-      WeeklyChartCard(
-        week = weekSummaries,
-        selectedDate = selectedDate,
-        dailyGoalMinutes = state.settings.dailyGoalMinutes,
-        onSelectDate = onSelectDate,
-      )
-    }
-
-    // Segment history header
-    item {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(top = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = "ZAMAN BLOKLARI (${summary.slices.size})",
-          style = MaterialTheme.typography.labelSmall,
-          color = colors.inkMuted,
-        )
-        Text(
-          text = "Düzenlemek için dokun",
-          style = MaterialTheme.typography.labelSmall,
-          color = colors.inkMuted,
-        )
-      }
-    }
-
-    if (summary.slices.isEmpty()) {
-      item {
-        Surface(
-          shape = RoundedCornerShape(16.dp),
-          color = colors.surfaceElevated,
-          border = BorderStroke(1.dp, colors.border),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
+          Text(
+            text = if (selectedDate == today) "Bugün" else selectedDate.format(dateFormatter),
+            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 19.sp),
+            color = colors.inkPrimary,
+          )
+          if (selectedDate == today) {
             Text(
-              text = "Bu gün henüz kayıt yok",
-              style = MaterialTheme.typography.titleMedium,
-              color = colors.inkPrimary,
-            )
-            Text(
-              text = "Saat ekranında Odak’a dokunduğunda bloklar burada görünecek.",
+              text = selectedDate.format(dateFormatter),
               style = MaterialTheme.typography.bodyMedium,
               color = colors.inkSecondary,
             )
           }
         }
+        IconButton(
+          onClick = { if (selectedDate.isBefore(today)) onSelectDate(selectedDate.plusDays(1)) },
+          enabled = selectedDate.isBefore(today),
+        ) {
+          Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = "Sonraki gün",
+            tint = if (selectedDate.isBefore(today)) colors.inkPrimary else colors.inkMuted.copy(alpha = 0.4f),
+          )
+        }
       }
-    } else {
-      items(summary.slices.reversed(), key = { "${it.segmentId}-${it.startMs}" }) { slice ->
-        SegmentRowItem(
-          slice = slice,
-          tag = slice.tagId?.let { tagMap[it] },
-          onClick = {
-            if (!slice.isLive) {
-              editingSlice = slice
-            }
-          },
-        )
+
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = colors.surfaceElevated.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, colors.border),
+        modifier = Modifier
+          .clip(RoundedCornerShape(10.dp))
+          .clickable { showAddManual = true },
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(16.dp))
+          Text("Blok", style = MaterialTheme.typography.labelLarge, color = colors.inkPrimary)
+        }
       }
     }
 
-    item { Spacer(modifier = Modifier.height(16.dp)) }
+    // Bottom progressive blur edge softener above system gesture bar
+    ProgressiveBlurEdgeVeil(
+      sourceLayer = blurSource,
+      edge = ProgressiveBlurEdge.BOTTOM,
+      surfaceColor = colors.canvas,
+      height = navBarBottom + 36.dp,
+      strength = bottomBlurStrength,
+      modifier = Modifier.align(Alignment.BottomCenter),
+    )
   }
 
   editingSlice?.let { slice ->

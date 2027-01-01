@@ -16,28 +16,16 @@ private val Context.hamleDataStore: DataStore<Preferences> by preferencesDataSto
 
 class HamleRepository(private val context: Context) {
 
-  private val json = Json {
-    ignoreUnknownKeys = true
-    encodeDefaults = true
-    prettyPrint = false
-  }
-
-  private val prettyJson = Json {
-    ignoreUnknownKeys = true
-    encodeDefaults = true
-    prettyPrint = true
-  }
-
   val stateFlow: Flow<HamleState> = context.hamleDataStore.data.map { prefs ->
     val raw = prefs[KEY_STATE_JSON] ?: return@map HamleState()
-    runCatching { json.decodeFromString<HamleState>(raw) }
+    runCatching { sharedJson.decodeFromString<HamleState>(raw) }
       .getOrElse { HamleState() }
   }
 
   suspend fun getCurrentState(): HamleState = stateFlow.first()
 
   suspend fun saveState(state: HamleState) {
-    val encoded = json.encodeToString(state)
+    val encoded = sharedJson.encodeToString(state)
     context.hamleDataStore.edit { prefs ->
       prefs[KEY_STATE_JSON] = encoded
     }
@@ -47,21 +35,33 @@ class HamleRepository(private val context: Context) {
     var result = HamleState()
     context.hamleDataStore.edit { prefs ->
       val current = prefs[KEY_STATE_JSON]
-        ?.let { runCatching { json.decodeFromString<HamleState>(it) }.getOrNull() }
+        ?.let { runCatching { sharedJson.decodeFromString<HamleState>(it) }.getOrNull() }
         ?: HamleState()
       result = transform(current)
-      prefs[KEY_STATE_JSON] = json.encodeToString(result)
+      prefs[KEY_STATE_JSON] = sharedJson.encodeToString(result)
     }
     return result
   }
 
-  fun serializeForBackup(state: HamleState): String = prettyJson.encodeToString(state)
+  fun serializeForBackup(state: HamleState): String = sharedPrettyJson.encodeToString(state)
 
   fun parseBackup(raw: String): Result<HamleState> = runCatching {
-    prettyJson.decodeFromString<HamleState>(raw)
+    sharedPrettyJson.decodeFromString<HamleState>(raw)
   }
 
   companion object {
     private val KEY_STATE_JSON = stringPreferencesKey("hamle_state_v1")
+
+    private val sharedJson = Json {
+      ignoreUnknownKeys = true
+      encodeDefaults = true
+      prettyPrint = false
+    }
+
+    private val sharedPrettyJson = Json {
+      ignoreUnknownKeys = true
+      encodeDefaults = true
+      prettyPrint = true
+    }
   }
 }

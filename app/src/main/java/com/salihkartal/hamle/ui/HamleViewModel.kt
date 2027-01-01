@@ -32,6 +32,9 @@ class HamleViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository = HamleRepository(application.applicationContext)
 
+  private val _isLoaded = MutableStateFlow(false)
+  val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+
   val state: StateFlow<HamleState> = repository.stateFlow
     .stateIn(viewModelScope, SharingStarted.Eagerly, HamleState())
 
@@ -51,6 +54,7 @@ class HamleViewModel(application: Application) : AndroidViewModel(application) {
       val updated = repository.updateState { current ->
         HamleReducer.reduce(current, HamleAction.AutoCloseStalePause(currentNow))
       }
+      _isLoaded.value = true
       HamleClockService.sync(getApplication(), updated)
     }
 
@@ -86,7 +90,17 @@ class HamleViewModel(application: Application) : AndroidViewModel(application) {
   fun setUiVisible(visible: Boolean) {
     _isUiVisible.value = visible
     if (visible) {
-      _nowMs.value = System.currentTimeMillis()
+      val now = System.currentTimeMillis()
+      _nowMs.value = now
+      val active = state.value.activeSession
+      if (active != null && active.isPaused) {
+        viewModelScope.launch {
+          val updated = repository.updateState { current ->
+            HamleReducer.reduce(current, HamleAction.AutoCloseStalePause(now))
+          }
+          HamleClockService.sync(getApplication(), updated)
+        }
+      }
     }
   }
 
@@ -97,6 +111,10 @@ class HamleViewModel(application: Application) : AndroidViewModel(application) {
 
   fun dismissAodHint() {
     updateSettings { it.copy(hasSeenAodHint = true) }
+  }
+
+  fun syncLiveNotification() {
+    HamleClockService.sync(getApplication(), state.value)
   }
 
   fun tapSide(side: ClockSide) {
