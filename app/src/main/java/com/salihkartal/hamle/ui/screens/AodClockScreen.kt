@@ -83,8 +83,8 @@ fun AodClockScreen(
   val shiftX = (cos(angle) * 14.0).roundToInt()
   val shiftY = (sin(angle) * 14.0).roundToInt()
 
-  val focusDuration = if (active != null) snapshot.sessionFocusMs else snapshot.todayFocusMs
-  val breakDuration = if (active != null) snapshot.sessionBreakMs else snapshot.todayBreakMs
+  val focusDuration = if (active != null) snapshot.sessionFocusMs else 0L
+  val breakDuration = if (active != null) snapshot.sessionBreakMs else 0L
   val showSeconds = state.settings.aodShowSeconds
 
   val focusActive = active != null && !active.isPaused && active.activeSide == ClockSide.FOCUS

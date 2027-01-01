@@ -250,4 +250,24 @@ class HamleReducerAndAnalyticsTest {
       assertNotEquals(breakColor, pausedColor)
     }
   }
+
+  @Test
+  fun finishSessionResetsSessionCountersWhilePreservingDailyTotals() {
+    val zone = ZoneId.of("Europe/Istanbul")
+    val t0 = LocalDate.of(2027, 1, 1).atTime(15, 0).atZone(zone).toInstant().toEpochMilli()
+    val t1 = t0 + 20 * 60_000L
+    val t2 = t1 + 5 * 60_000L
+
+    var state = HamleState()
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t0), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.BREAK, t1), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.FinishSession(t2), ::nextId)
+
+    val snap = HamleAnalytics.computeLiveClock(state, t2 + 1_000L, zone)
+    assertNull(state.activeSession)
+    assertEquals(0L, snap.sessionFocusMs)
+    assertEquals(0L, snap.sessionBreakMs)
+    assertEquals(20 * 60_000L, snap.todayFocusMs)
+    assertEquals(5 * 60_000L, snap.todayBreakMs)
+  }
 }

@@ -263,12 +263,13 @@ class HamleClockService : Service() {
         else -> R.drawable.ic_stat_break
       }
 
-      // Keep title concise so SystemUI / One UI Now Bar never collides with the live chronometer
+      // Keep title concise and append non-collapsing spacing when the live chronometer is active
+      // to work around Samsung One UI 8/8.5 Now Bar gluing the chronometer flush to contentTitle.
       val title = when {
         active == null -> "Hamle"
         active.isPaused -> "Duraklatıldı"
-        active.activeSide == ClockSide.FOCUS -> "Odak"
-        else -> "Mola"
+        active.activeSide == ClockSide.FOCUS -> "Odak\u00A0\u2003"
+        else -> "Mola\u00A0\u2003"
       }
 
       // Single-line, non-stale secondary context (only shows the non-running side's fixed total)

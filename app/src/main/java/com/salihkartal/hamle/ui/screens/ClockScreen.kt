@@ -489,13 +489,9 @@ private fun PortraitClockLayout(
       isActive = active != null && !active.isPaused && active.activeSide == ClockSide.FOCUS,
       isPausedOnThisSide = active != null && active.isPaused && active.activeSide == ClockSide.FOCUS,
       hasSession = active != null,
-      primaryDurationMs = if (active != null) snapshot.sessionFocusMs else snapshot.todayFocusMs,
+      primaryDurationMs = if (active != null) snapshot.sessionFocusMs else 0L,
       blockDurationMs = if (active?.activeSide == ClockSide.FOCUS) snapshot.currentBlockMs else 0L,
-      secondaryLine = if (active != null) {
-        "Bugün ${HamleAnalytics.formatHumanDuration(snapshot.todayFocusMs)} · ${currentTag.name}"
-      } else {
-        "Bugünkü odak · ${currentTag.name}"
-      },
+      secondaryLine = "Bugün ${HamleAnalytics.formatHumanDuration(snapshot.todayFocusMs)} · ${currentTag.name}",
       targetMs = if (active?.activeSide == ClockSide.FOCUS) snapshot.targetDurationMs else null,
       isOverTarget = active?.activeSide == ClockSide.FOCUS && snapshot.isOverTarget,
       tapActiveToSwitch = state.settings.tapActiveToSwitch,
@@ -511,13 +507,9 @@ private fun PortraitClockLayout(
       isActive = active != null && !active.isPaused && active.activeSide == ClockSide.BREAK,
       isPausedOnThisSide = active != null && active.isPaused && active.activeSide == ClockSide.BREAK,
       hasSession = active != null,
-      primaryDurationMs = if (active != null) snapshot.sessionBreakMs else snapshot.todayBreakMs,
+      primaryDurationMs = if (active != null) snapshot.sessionBreakMs else 0L,
       blockDurationMs = if (active?.activeSide == ClockSide.BREAK) snapshot.currentBlockMs else 0L,
-      secondaryLine = if (active != null) {
-        "Bugün mola ${HamleAnalytics.formatHumanDuration(snapshot.todayBreakMs)}"
-      } else {
-        "Bugünkü mola"
-      },
+      secondaryLine = "Bugün mola ${HamleAnalytics.formatHumanDuration(snapshot.todayBreakMs)}",
       targetMs = if (active?.activeSide == ClockSide.BREAK) snapshot.targetDurationMs else null,
       isOverTarget = active?.activeSide == ClockSide.BREAK && snapshot.isOverTarget,
       tapActiveToSwitch = state.settings.tapActiveToSwitch,
@@ -583,9 +575,9 @@ private fun LandscapeClockLayout(
         isActive = active != null && !active.isPaused && active.activeSide == ClockSide.FOCUS,
         isPausedOnThisSide = active != null && active.isPaused && active.activeSide == ClockSide.FOCUS,
         hasSession = active != null,
-        primaryDurationMs = if (active != null) snapshot.sessionFocusMs else snapshot.todayFocusMs,
+        primaryDurationMs = if (active != null) snapshot.sessionFocusMs else 0L,
         blockDurationMs = if (active?.activeSide == ClockSide.FOCUS) snapshot.currentBlockMs else 0L,
-        secondaryLine = if (active != null) currentTag.name else "Bugünkü odak",
+        secondaryLine = "Bugün ${HamleAnalytics.formatHumanDuration(snapshot.todayFocusMs)} · ${currentTag.name}",
         targetMs = if (active?.activeSide == ClockSide.FOCUS) snapshot.targetDurationMs else null,
         isOverTarget = active?.activeSide == ClockSide.FOCUS && snapshot.isOverTarget,
         tapActiveToSwitch = state.settings.tapActiveToSwitch,
@@ -601,7 +593,7 @@ private fun LandscapeClockLayout(
         isActive = active != null && !active.isPaused && active.activeSide == ClockSide.BREAK,
         isPausedOnThisSide = active != null && active.isPaused && active.activeSide == ClockSide.BREAK,
         hasSession = active != null,
-        primaryDurationMs = if (active != null) snapshot.sessionBreakMs else snapshot.todayBreakMs,
+        primaryDurationMs = if (active != null) snapshot.sessionBreakMs else 0L,
         blockDurationMs = if (active?.activeSide == ClockSide.BREAK) snapshot.currentBlockMs else 0L,
         secondaryLine = "Bugün ${HamleAnalytics.formatHumanDuration(snapshot.todayBreakMs)}",
         targetMs = if (active?.activeSide == ClockSide.BREAK) snapshot.targetDurationMs else null,
