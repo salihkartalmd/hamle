@@ -1,0 +1,197 @@
+package com.salihkartal.hamle.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+
+class HamleReducerAndAnalyticsTest {
+
+  private var seq = 0
+  private fun nextId(): String = "id-${++seq}"
+
+  @Test
+  fun tapFocusThenSwitchToBreakRecordsFocusSegment() {
+    val t0 = 1_700_000_000_000L
+    val t1 = t0 + 25 * 60_000L
+    val t2 = t1 + 8 * 60_000L
+
+    var state = HamleState()
+    state = HamleReducer.reduce(state, HamleAction.SelectTag("anatomi", t0), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t0), ::nextId)
+
+    assertNotNull(state.activeSession)
+    assertEquals(ClockSide.FOCUS, state.activeSession?.activeSide)
+    assertEquals("anatomi", state.activeSession?.activeTagId)
+
+    // Tapping active side by default is a safe no-op
+    val same = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t0 + 5_000L), ::nextId)
+    assertEquals(state, same)
+
+    // Switch to break
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.BREAK, t1), ::nextId)
+    assertEquals(ClockSide.BREAK, state.activeSession?.activeSide)
+    assertEquals(1, state.activeSession?.switchCount)
+    assertEquals(1, state.segments.size)
+    assertEquals(ClockSide.FOCUS, state.segments[0].side)
+    assertEquals("anatomi", state.segments[0].tagId)
+    assertEquals(25 * 60_000L, state.segments[0].durationMs)
+
+    // Finish session
+    state = HamleReducer.reduce(state, HamleAction.FinishSession(t2), ::nextId)
+    assertNull(state.activeSession)
+    assertEquals(2, state.segments.size)
+    assertEquals(ClockSide.BREAK, state.segments[1].side)
+    assertNull(state.segments[1].tagId)
+    assertEquals(8 * 60_000L, state.segments[1].durationMs)
+  }
+
+  @Test
+  fun tapActiveToSwitchOptionHandsTurnOverLikePhysicalChessClock() {
+    val t0 = 1_700_000_000_000L
+    val t1 = t0 + 60_000L
+    var state = HamleState(settings = HamleSettings(tapActiveToSwitch = true))
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t0), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t1), ::nextId)
+
+    assertEquals(ClockSide.BREAK, state.activeSession?.activeSide)
+    assertEquals(1, state.segments.size)
+    assertEquals(ClockSide.FOCUS, state.segments[0].side)
+  }
+
+  @Test
+  fun changingTagDuringActiveFocusSplitsSegmentCleanly() {
+    val t0 = 1_700_000_000_000L
+    val t1 = t0 + 30 * 60_000L
+    val t2 = t1 + 20 * 60_000L
+
+    var state = HamleState()
+    state = HamleReducer.reduce(state, HamleAction.SelectTag("anatomi", t0), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t0), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.SelectTag("fizyoloji", t1), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.FinishSession(t2), ::nextId)
+
+    assertEquals(2, state.segments.size)
+    assertEquals("anatomi", state.segments[0].tagId)
+    assertEquals(30 * 60_000L, state.segments[0].durationMs)
+    assertEquals("fizyoloji", state.segments[1].tagId)
+    assertEquals(20 * 60_000L, state.segments[1].durationMs)
+  }
+
+  @Test
+  fun pauseResumeAndAutoCloseAfterThresholdWorkAccurately() {
+    val t0 = 1_700_000_000_000L
+    val tPause = t0 + 10 * 60_000L
+    val tStillFresh = tPause + 2 * 3_600_000L
+    val tStale = tPause + 4 * 3_600_000L + 1_000L
+
+    var state = HamleState()
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t0), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TogglePause(tPause), ::nextId)
+
+    assertTrue(state.activeSession?.isPaused == true)
+    assertEquals(1, state.segments.size)
+    assertEquals(10 * 60_000L, state.segments[0].durationMs)
+
+    // Under 4h threshold -> stays paused
+    state = HamleReducer.reduce(state, HamleAction.AutoCloseStalePause(tStillFresh), ::nextId)
+    assertNotNull(state.activeSession)
+
+    // Past 4h threshold -> closes cleanly without adding phantom time
+    state = HamleReducer.reduce(state, HamleAction.AutoCloseStalePause(tStale), ::nextId)
+    assertNull(state.activeSession)
+    assertEquals(1, state.segments.size)
+  }
+
+  @Test
+  fun midnightCrossingSegmentSplitsAcrossTwoDays() {
+    val zone = ZoneId.of("Europe/Istanbul")
+    val day1 = LocalDate.of(2027, 1, 1)
+    val day2 = LocalDate.of(2027, 1, 2)
+    val startMs = day1.atTime(23, 40).atZone(zone).toInstant().toEpochMilli()
+    val endMs = day2.atTime(0, 20).atZone(zone).toInstant().toEpochMilli()
+
+    val state = HamleState(
+      segments = listOf(
+        TimeSegment("s1", "sess1", ClockSide.FOCUS, "anatomi", startMs, endMs),
+      ),
+    )
+
+    val sum1 = HamleAnalytics.summarizeDay(state, day1, endMs + 1000L, zone)
+    val sum2 = HamleAnalytics.summarizeDay(state, day2, endMs + 1000L, zone)
+
+    assertEquals(20 * 60_000L, sum1.focusMs)
+    assertEquals(20 * 60_000L, sum2.focusMs)
+    assertEquals(1, sum1.tagBreakdowns.size)
+    assertEquals("anatomi", sum1.tagBreakdowns[0].tag.id)
+  }
+
+  @Test
+  fun flowtimeAndPomodoroTargetsDetectOvertimeWithoutStoppingClock() {
+    val zone = ZoneId.of("Europe/Istanbul")
+    val t0 = LocalDate.of(2027, 1, 1).atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
+    val t1 = t0 + 50 * 60_000L // 50m focus -> 10m recommended flowtime break (divisor=5)
+
+    var state = HamleState(settings = HamleSettings(defaultMode = TimerMode.FLOWTIME, flowtimeBreakDivisor = 5))
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t0), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.BREAK, t1), ::nextId)
+
+    val snapWithin = HamleAnalytics.computeLiveClock(state, t1 + 5 * 60_000L, zone)
+    assertEquals(10 * 60_000L, snapWithin.targetDurationMs)
+    assertFalse(snapWithin.isOverTarget)
+
+    val snapOver = HamleAnalytics.computeLiveClock(state, t1 + 14 * 60_000L, zone)
+    assertTrue(snapOver.isOverTarget)
+    assertEquals(14 * 60_000L, snapOver.sessionBreakMs)
+  }
+
+  @Test
+  fun tagDeletionProtectsDefaultAndReassignsSelected() {
+    var state = HamleState()
+    state = HamleReducer.reduce(state, HamleAction.AddTag("Farmakoloji", 0xFF112233), ::nextId)
+    val added = state.tags.first { it.name == "Farmakoloji" }
+    state = HamleReducer.reduce(state, HamleAction.SelectTag(added.id, 1000L), ::nextId)
+    assertEquals(added.id, state.selectedTagId)
+
+    // Deleting default tag is ignored
+    val afterDefaultDel = HamleReducer.reduce(state, HamleAction.DeleteTag(HamleState.DEFAULT_TAG_ID), ::nextId)
+    assertTrue(afterDefaultDel.tags.any { it.id == HamleState.DEFAULT_TAG_ID })
+
+    // Deleting selected tag falls back to default
+    state = HamleReducer.reduce(state, HamleAction.DeleteTag(added.id), ::nextId)
+    assertEquals(HamleState.DEFAULT_TAG_ID, state.selectedTagId)
+    assertFalse(state.tags.any { it.id == added.id })
+  }
+
+  @Test
+  fun editDeleteAndManualSegmentAndCsvExport() {
+    val zone = ZoneId.of("Europe/Istanbul")
+    val t0 = LocalDate.of(2027, 1, 1).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+    val t1 = t0 + 45 * 60_000L
+    val t2 = t0 + 60 * 60_000L
+
+    var state = HamleState()
+    state = HamleReducer.reduce(state, HamleAction.AddManualSegment(ClockSide.FOCUS, "histoloji", t0, t1), ::nextId)
+    assertEquals(1, state.segments.size)
+
+    val segId = state.segments[0].id
+    state = HamleReducer.reduce(
+      state,
+      HamleAction.UpdateSegment(segId, ClockSide.FOCUS, "fizyoloji", t0, t2),
+      ::nextId,
+    )
+    assertEquals("fizyoloji", state.segments[0].tagId)
+    assertEquals(60 * 60_000L, state.segments[0].durationMs)
+
+    val csv = HamleAnalytics.exportCsv(state, zone)
+    assertTrue(csv.contains("Fizyoloji"))
+    assertTrue(csv.contains("3600"))
+
+    state = HamleReducer.reduce(state, HamleAction.DeleteSegment(segId), ::nextId)
+    assertTrue(state.segments.isEmpty())
+  }
+}
