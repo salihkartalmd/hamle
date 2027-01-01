@@ -270,4 +270,61 @@ class HamleReducerAndAnalyticsTest {
     assertEquals(20 * 60_000L, snap.todayFocusMs)
     assertEquals(5 * 60_000L, snap.todayBreakMs)
   }
+
+  @Test
+  fun summarizeDayGroupsMultiSwitchSessionIntoSingleSessionGroupAndDeletesCleanly() {
+    val zone = ZoneId.of("Europe/Istanbul")
+    val day = LocalDate.of(2027, 1, 1)
+    val t0 = day.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+    val t1 = t0 + 20 * 60_000L
+    val t2 = t1 + 5 * 60_000L
+    val t3 = t2 + 35 * 60_000L
+    val t4 = t3 + 10 * 60_000L
+    val s2Start = day.atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
+    val s2End = s2Start + 40 * 60_000L
+
+    var state = HamleState()
+    // Session 1: Anatomi 20m -> Break 5m -> Fizyoloji 35m -> Break 10m -> Finish
+    state = HamleReducer.reduce(state, HamleAction.SelectTag("anatomi", t0), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t0), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.BREAK, t1), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.SelectTag("fizyoloji", t2), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, t2), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.BREAK, t3), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.FinishSession(t4), ::nextId)
+
+    // Session 2: Histoloji 40m -> still live
+    state = HamleReducer.reduce(state, HamleAction.SelectTag("histoloji", s2Start), ::nextId)
+    state = HamleReducer.reduce(state, HamleAction.TapSide(ClockSide.FOCUS, s2Start), ::nextId)
+
+    val summary = HamleAnalytics.summarizeDay(state, day, s2End, zone)
+    assertEquals(5, summary.slices.size)
+    assertEquals(2, summary.sessions.size)
+
+    val first = summary.sessions[0]
+    assertFalse(first.isLive)
+    assertEquals(4, first.slices.size)
+    assertEquals(55 * 60_000L, first.focusMs)
+    assertEquals(15 * 60_000L, first.breakMs)
+    assertEquals(70 * 60_000L, first.totalMs)
+    assertEquals("fizyoloji", first.primaryTagId) // 35m > 20m
+    assertEquals(listOf("fizyoloji", "anatomi"), first.tagIds)
+    assertEquals(t0, first.startMs)
+    assertEquals(t4, first.endMs)
+
+    val second = summary.sessions[1]
+    assertTrue(second.isLive)
+    assertEquals(1, second.slices.size)
+    assertEquals(40 * 60_000L, second.focusMs)
+    assertEquals("histoloji", second.primaryTagId)
+
+    // Active live session cannot be deleted by DeleteSession
+    val afterLiveDelete = HamleReducer.reduce(state, HamleAction.DeleteSession(second.sessionId), ::nextId)
+    assertEquals(state, afterLiveDelete)
+
+    // Finished session deletes all 4 of its segments at once
+    val afterFirstDelete = HamleReducer.reduce(state, HamleAction.DeleteSession(first.sessionId), ::nextId)
+    assertTrue(afterFirstDelete.segments.isEmpty())
+    assertNotNull(afterFirstDelete.activeSession)
+  }
 }

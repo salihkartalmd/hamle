@@ -197,6 +197,7 @@ fun HamleApp(viewModel: HamleViewModel) {
         onSelectDate = viewModel::selectDate,
         onUpdateSegment = viewModel::updateSegment,
         onDeleteSegment = viewModel::deleteSegment,
+        onDeleteSession = viewModel::deleteSession,
         onAddManualSegment = viewModel::addManualSegment,
       )
 

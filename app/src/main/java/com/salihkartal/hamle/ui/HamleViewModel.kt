@@ -218,6 +218,14 @@ class HamleViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun deleteSession(sessionId: String) {
+    viewModelScope.launch {
+      repository.updateState { current ->
+        HamleReducer.reduce(current, HamleAction.DeleteSession(sessionId))
+      }
+    }
+  }
+
   fun addManualSegment(side: ClockSide, tagId: String?, startMs: Long, endMs: Long) {
     viewModelScope.launch {
       repository.updateState { current ->

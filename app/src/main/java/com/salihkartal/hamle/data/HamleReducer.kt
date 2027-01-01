@@ -22,6 +22,7 @@ object HamleReducer {
     is HamleAction.DeleteTag -> handleDeleteTag(state, action.tagId)
     is HamleAction.UpdateSegment -> handleUpdateSegment(state, action)
     is HamleAction.DeleteSegment -> state.copy(segments = state.segments.filterNot { it.id == action.segmentId })
+    is HamleAction.DeleteSession -> handleDeleteSession(state, action.sessionId)
     is HamleAction.AddManualSegment -> handleAddManualSegment(state, action, idGenerator)
     is HamleAction.ImportState -> sanitizeImportedState(action.imported)
   }
@@ -263,6 +264,12 @@ object HamleReducer {
       }
     }.sortedBy { it.startMs }
     return state.copy(segments = updated)
+  }
+
+  private fun handleDeleteSession(state: HamleState, sessionId: String): HamleState {
+    if (state.activeSession?.sessionId == sessionId) return state
+    val nextSegments = state.segments.filterNot { it.sessionId == sessionId }
+    return if (nextSegments.size == state.segments.size) state else state.copy(segments = nextSegments)
   }
 
   private fun handleAddManualSegment(

@@ -1,7 +1,12 @@
 package com.salihkartal.hamle.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -38,7 +43,10 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.salihkartal.hamle.data.ClockSide
+import com.salihkartal.hamle.data.DaySessionGroup
 import com.salihkartal.hamle.data.DaySummary
 import com.salihkartal.hamle.data.DayTimelineSlice
 import com.salihkartal.hamle.data.HamleAnalytics
@@ -92,6 +101,7 @@ fun DayScreen(
   onSelectDate: (LocalDate) -> Unit,
   onUpdateSegment: (String, ClockSide, String?, Long, Long) -> Unit,
   onDeleteSegment: (String) -> Unit,
+  onDeleteSession: (String) -> Unit,
   onAddManualSegment: (ClockSide, String?, Long, Long) -> Unit,
 ) {
   val colors = LocalHamleColors.current
@@ -108,6 +118,8 @@ fun DayScreen(
   val tagMap = remember(state.tags) { state.tags.associateBy { it.id } }
 
   var editingSlice by remember { mutableStateOf<DayTimelineSlice?>(null) }
+  var deletingSession by remember { mutableStateOf<DaySessionGroup?>(null) }
+  var expandedSessionIds by remember(selectedDate) { mutableStateOf(setOf<String>()) }
   var showAddManual by remember { mutableStateOf(false) }
 
   val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM EEEE", Locale.forLanguageTag("tr-TR")) }
@@ -177,7 +189,7 @@ fun DayScreen(
         )
       }
 
-      // Segment history header
+      // Session history header
       item {
         Row(
           modifier = Modifier
@@ -187,19 +199,19 @@ fun DayScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = "ZAMAN BLOKLARI (${summary.slices.size})",
+            text = "OTURUMLAR (${summary.sessions.size})",
             style = MaterialTheme.typography.labelSmall,
             color = colors.inkMuted,
           )
           Text(
-            text = "Düzenlemek için dokun",
+            text = "Detay ve düzenleme için dokun",
             style = MaterialTheme.typography.labelSmall,
             color = colors.inkMuted,
           )
         }
       }
 
-      if (summary.slices.isEmpty()) {
+      if (summary.sessions.isEmpty()) {
         item {
           Surface(
             shape = RoundedCornerShape(16.dp),
@@ -218,7 +230,7 @@ fun DayScreen(
                 color = colors.inkPrimary,
               )
               Text(
-                text = "Saat ekranında Odak’a dokunduğunda bloklar burada görünecek.",
+                text = "Saat ekranında Odak’a dokunduğunda oturumların burada görünecek.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkSecondary,
               )
@@ -226,13 +238,34 @@ fun DayScreen(
           }
         }
       } else {
-        items(summary.slices.reversed(), key = { "${it.segmentId}-${it.startMs}" }) { slice ->
-          SegmentRowItem(
-            slice = slice,
-            tag = slice.tagId?.let { tagMap[it] },
-            onClick = {
+        items(summary.sessions.reversed(), key = { "${it.sessionId}-${it.startMs}" }) { session ->
+          val isExpanded = session.sessionId in expandedSessionIds
+          SessionGroupCard(
+            session = session,
+            tagMap = tagMap,
+            isExpanded = isExpanded,
+            onCardClick = {
+              if (session.slices.size == 1) {
+                val onlySlice = session.slices.first()
+                if (!onlySlice.isLive) {
+                  editingSlice = onlySlice
+                }
+              } else {
+                expandedSessionIds = if (isExpanded) {
+                  expandedSessionIds - session.sessionId
+                } else {
+                  expandedSessionIds + session.sessionId
+                }
+              }
+            },
+            onEditSlice = { slice ->
               if (!slice.isLive) {
                 editingSlice = slice
+              }
+            },
+            onRequestDeleteSession = {
+              if (!session.isLive) {
+                deletingSession = session
               }
             },
           )
@@ -315,7 +348,7 @@ fun DayScreen(
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(16.dp))
-          Text("Blok", style = MaterialTheme.typography.labelLarge, color = colors.inkPrimary)
+          Text("Ekle", style = MaterialTheme.typography.labelLarge, color = colors.inkPrimary)
         }
       }
     }
@@ -352,12 +385,45 @@ fun DayScreen(
     )
   }
 
+  deletingSession?.let { targetSession ->
+    AlertDialog(
+      onDismissRequest = { deletingSession = null },
+      containerColor = colors.surfaceElevated,
+      title = {
+        Text("Oturumu sil?", color = colors.inkPrimary)
+      },
+      text = {
+        Text(
+          text = "${HamleAnalytics.formatClockTime(targetSession.startMs)} – ${HamleAnalytics.formatClockTime(targetSession.endMs)} arasındaki oturum ve içindeki ${targetSession.slices.size} blok silinecek.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.inkSecondary,
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onDeleteSession(targetSession.sessionId)
+            expandedSessionIds = expandedSessionIds - targetSession.sessionId
+            deletingSession = null
+          },
+        ) {
+          Text("Sil", color = colors.overtime, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { deletingSession = null }) {
+          Text("İptal", color = colors.inkSecondary)
+        }
+      },
+    )
+  }
+
   if (showAddManual) {
     val defaultEnd = selectedDate.atTime(LocalTime.now().withSecond(0).withNano(0))
       .atZone(zoneId).toInstant().toEpochMilli()
     val defaultStart = defaultEnd - 30 * 60_000L
     SegmentEditorDialog(
-      title = "Manuel Blok Ekle",
+      title = "Manuel Kayıt Ekle",
       date = selectedDate,
       initialSide = ClockSide.FOCUS,
       initialTagId = state.selectedTagId,
@@ -777,82 +843,285 @@ private fun WeeklyChartCard(
 }
 
 @Composable
-private fun SegmentRowItem(
-  slice: DayTimelineSlice,
-  tag: StudyTag?,
-  onClick: () -> Unit,
+private fun SessionGroupCard(
+  session: DaySessionGroup,
+  tagMap: Map<String, StudyTag>,
+  isExpanded: Boolean,
+  onCardClick: () -> Unit,
+  onEditSlice: (DayTimelineSlice) -> Unit,
+  onRequestDeleteSession: () -> Unit,
 ) {
   val colors = LocalHamleColors.current
-  val accentColor = if (slice.side == ClockSide.FOCUS) {
-    tag?.let { Color(it.colorHex) } ?: colors.pair.focusActive
-  } else {
-    colors.pair.breakActive
-  }
-  val title = if (slice.side == ClockSide.FOCUS) {
-    tag?.name ?: "Odak"
-  } else {
-    "Mola"
+  val primaryTag = session.primaryTagId?.let { tagMap[it] }
+  val accentColor = when {
+    session.focusMs > 0L -> primaryTag?.let { Color(it.colorHex) } ?: colors.pair.focusActive
+    else -> colors.pair.breakActive
   }
 
+  val tagNames = remember(session.tagIds, tagMap) {
+    session.tagIds.mapNotNull { tagMap[it]?.name }
+  }
+  val title = when {
+    tagNames.size == 1 -> tagNames.first()
+    tagNames.size == 2 -> "${tagNames[0]} · ${tagNames[1]}"
+    tagNames.size > 2 -> "${tagNames[0]}, ${tagNames[1]} +${tagNames.size - 2}"
+    session.focusMs > 0L -> "Odak Oturumu"
+    else -> "Mola Oturumu"
+  }
+
+  val breakdownLabel = buildString {
+    if (session.focusMs > 0L) {
+      append("Odak ${HamleAnalytics.formatHumanDuration(session.focusMs)}")
+    }
+    if (session.breakMs > 0L) {
+      if (isNotEmpty()) append(" · ")
+      append("Mola ${HamleAnalytics.formatHumanDuration(session.breakMs)}")
+    }
+    if (session.focusMs > 0L && session.breakMs > 0L) {
+      append(" · %${(session.focusRatio * 100f).roundToInt()}")
+    }
+  }
+
+  val isMultiSlice = session.slices.size > 1
+  val canClickCard = isMultiSlice || !session.isLive
+
   Surface(
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(16.dp),
     color = colors.surfaceElevated,
     border = BorderStroke(1.dp, colors.border),
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(14.dp))
-      .clickable(enabled = !slice.isLive, onClick = onClick),
+      .clip(RoundedCornerShape(16.dp)),
   ) {
-    Row(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable(enabled = canClickCard, onClick = onCardClick)
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Box(
-          modifier = Modifier
-            .width(4.dp)
-            .height(30.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(accentColor),
-        )
-        Column {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Box(
+              modifier = Modifier
+                .width(4.dp)
+                .height(36.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(accentColor),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Text(
+                  text = title,
+                  style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                  color = colors.inkPrimary,
+                )
+                if (session.isLive) {
+                  Text("· CANLI", style = MaterialTheme.typography.labelSmall, color = accentColor)
+                }
+              }
+              Text(
+                text = "${HamleAnalytics.formatClockTime(session.startMs)} – ${HamleAnalytics.formatClockTime(session.endMs)}",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono, fontSize = 12.sp),
+                color = colors.inkSecondary,
+              )
+              if (breakdownLabel.isNotEmpty()) {
+                Text(
+                  text = breakdownLabel,
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                  color = colors.inkMuted,
+                )
+              }
+            }
+          }
+
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp), color = colors.inkPrimary)
-            if (slice.isLive) {
-              Text("· CANLI", style = MaterialTheme.typography.labelSmall, color = accentColor)
+            Column(horizontalAlignment = Alignment.End) {
+              Text(
+                text = HamleAnalytics.formatHumanDuration(session.totalMs),
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono, fontSize = 15.sp),
+                color = colors.inkPrimary,
+              )
+              if (isMultiSlice) {
+                Text(
+                  text = "${session.slices.size} parça",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                  color = colors.inkMuted,
+                )
+              }
+            }
+            if (isMultiSlice) {
+              Icon(
+                imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (isExpanded) "Daralt" else "Detayı aç",
+                tint = colors.inkMuted,
+                modifier = Modifier.size(20.dp),
+              )
+            } else if (!session.isLive) {
+              Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = "Düzenle",
+                tint = colors.inkMuted,
+                modifier = Modifier.size(16.dp),
+              )
             }
           }
-          Text(
-            text = "${HamleAnalytics.formatClockTime(slice.startMs)} – ${HamleAnalytics.formatClockTime(slice.endMs)}",
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono, fontSize = 12.sp),
-            color = colors.inkSecondary,
-          )
+        }
+
+        // Mini chronological composition bar for multi-part sessions
+        if (isMultiSlice && session.totalMs > 0L) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(5.dp)
+              .clip(RoundedCornerShape(3.dp))
+              .background(colors.surface),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            session.slices.forEach { slice ->
+              if (slice.durationMs > 0L) {
+                val sliceColor = if (slice.side == ClockSide.FOCUS) {
+                  slice.tagId?.let { tagMap[it]?.let { t -> Color(t.colorHex) } } ?: colors.pair.focusActive
+                } else {
+                  colors.pair.breakActive
+                }
+                val weight = (slice.durationMs.toFloat() / session.totalMs.toFloat()).coerceAtLeast(0.03f)
+                Box(
+                  modifier = Modifier
+                    .fillMaxHeight()
+                    .weight(weight)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(sliceColor),
+                )
+              }
+            }
+          }
         }
       }
 
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      AnimatedVisibility(
+        visible = isMultiSlice && isExpanded,
+        enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+        exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
       ) {
-        Text(
-          text = HamleAnalytics.formatHumanDuration(slice.durationMs),
-          style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono, fontSize = 14.sp),
-          color = colors.inkPrimary,
-        )
-        if (!slice.isLive) {
-          Icon(
-            imageVector = Icons.Rounded.Edit,
-            contentDescription = "Düzenle",
-            tint = colors.inkMuted,
-            modifier = Modifier.size(16.dp),
-          )
+        Column(modifier = Modifier.fillMaxWidth()) {
+          HorizontalDivider(color = colors.border, thickness = 1.dp)
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .background(colors.surface.copy(alpha = 0.55f))
+              .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            session.slices.forEach { slice ->
+              val sliceTag = slice.tagId?.let { tagMap[it] }
+              val sliceColor = if (slice.side == ClockSide.FOCUS) {
+                sliceTag?.let { Color(it.colorHex) } ?: colors.pair.focusActive
+              } else {
+                colors.pair.breakActive
+              }
+              val sliceLabel = if (slice.side == ClockSide.FOCUS) {
+                sliceTag?.name ?: "Odak"
+              } else {
+                "Mola"
+              }
+
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable(enabled = !slice.isLive) { onEditSlice(slice) }
+                  .padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(8.dp)
+                      .clip(CircleShape)
+                      .background(sliceColor),
+                  )
+                  Text(
+                    text = sliceLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    color = colors.inkPrimary,
+                  )
+                  Text(
+                    text = "${HamleAnalytics.formatClockTime(slice.startMs)}–${HamleAnalytics.formatClockTime(slice.endMs)}",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono, fontSize = 11.sp),
+                    color = colors.inkMuted,
+                  )
+                  if (slice.isLive) {
+                    Text("· CANLI", style = MaterialTheme.typography.labelSmall, color = sliceColor)
+                  }
+                }
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Text(
+                    text = HamleAnalytics.formatHumanDuration(slice.durationMs),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono, fontSize = 12.sp),
+                    color = colors.inkSecondary,
+                  )
+                  if (!slice.isLive) {
+                    Icon(
+                      imageVector = Icons.Rounded.Edit,
+                      contentDescription = "Düzenle",
+                      tint = colors.inkMuted,
+                      modifier = Modifier.size(14.dp),
+                    )
+                  }
+                }
+              }
+            }
+
+            if (!session.isLive) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.End,
+              ) {
+                TextButton(
+                  onClick = onRequestDeleteSession,
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = colors.overtime,
+                    modifier = Modifier.size(15.dp),
+                  )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(
+                    text = "Oturumu Sil",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                    color = colors.overtime,
+                  )
+                }
+              }
+            }
+          }
         }
       }
     }

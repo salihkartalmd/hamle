@@ -136,6 +136,7 @@ sealed interface HamleAction {
     val endMs: Long,
   ) : HamleAction
   data class DeleteSegment(val segmentId: String) : HamleAction
+  data class DeleteSession(val sessionId: String) : HamleAction
   data class AddManualSegment(
     val side: ClockSide,
     val tagId: String?,

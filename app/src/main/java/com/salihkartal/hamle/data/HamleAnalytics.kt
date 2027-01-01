@@ -20,6 +20,7 @@ data class LiveClockSnapshot(
 
 data class DayTimelineSlice(
   val segmentId: String,
+  val sessionId: String,
   val side: ClockSide,
   val tagId: String?,
   val startMs: Long,
@@ -29,6 +30,22 @@ data class DayTimelineSlice(
   val isLive: Boolean = false,
 ) {
   val durationMs: Long get() = (endMs - startMs).coerceAtLeast(0L)
+}
+
+data class DaySessionGroup(
+  val sessionId: String,
+  val startMs: Long,
+  val endMs: Long,
+  val focusMs: Long,
+  val breakMs: Long,
+  val primaryTagId: String?,
+  val tagIds: List<String>,
+  val slices: List<DayTimelineSlice>,
+  val isLive: Boolean = false,
+  val isManual: Boolean = false,
+) {
+  val totalMs: Long get() = focusMs + breakMs
+  val focusRatio: Float get() = if (totalMs > 0L) focusMs.toFloat() / totalMs.toFloat() else 0f
 }
 
 data class TagBreakdown(
@@ -42,6 +59,7 @@ data class DaySummary(
   val focusMs: Long,
   val breakMs: Long,
   val slices: List<DayTimelineSlice>,
+  val sessions: List<DaySessionGroup>,
   val tagBreakdowns: List<TagBreakdown>,
 ) {
   val totalMs: Long get() = focusMs + breakMs
@@ -198,6 +216,7 @@ object HamleAnalytics {
 
     fun processSegment(
       id: String,
+      sessionId: String,
       side: ClockSide,
       tagId: String?,
       startMs: Long,
@@ -221,6 +240,7 @@ object HamleAnalytics {
       val endMin = (clampedEnd - dayStartMs).toFloat() / 60_000f
       slices += DayTimelineSlice(
         segmentId = id,
+        sessionId = sessionId,
         side = side,
         tagId = tagId,
         startMs = clampedStart,
@@ -232,13 +252,14 @@ object HamleAnalytics {
     }
 
     state.segments.forEach { seg ->
-      processSegment(seg.id, seg.side, seg.tagId, seg.startMs, seg.endMs, isLive = false)
+      processSegment(seg.id, seg.sessionId, seg.side, seg.tagId, seg.startMs, seg.endMs, isLive = false)
     }
 
     val active = state.activeSession
     if (active != null && !active.isPaused && nowMs > active.segmentStartedAtMs) {
       processSegment(
         id = "live-${active.sessionId}",
+        sessionId = active.sessionId,
         side = active.activeSide,
         tagId = if (active.activeSide == ClockSide.FOCUS) active.activeTagId else null,
         startMs = active.segmentStartedAtMs,
@@ -246,6 +267,42 @@ object HamleAnalytics {
         isLive = true,
       )
     }
+
+    val sortedSlices = slices.sortedBy { it.startMs }
+    val activeSessionId = active?.sessionId
+    val sessions = sortedSlices
+      .groupBy { it.sessionId }
+      .map { (sessionId, groupSlices) ->
+        val ordered = groupSlices.sortedBy { it.startMs }
+        var sessionFocusMs = 0L
+        var sessionBreakMs = 0L
+        val sessionTagTotals = linkedMapOf<String, Long>()
+        ordered.forEach { sl ->
+          if (sl.side == ClockSide.FOCUS) {
+            sessionFocusMs += sl.durationMs
+            val key = sl.tagId ?: HamleState.DEFAULT_TAG_ID
+            sessionTagTotals[key] = (sessionTagTotals[key] ?: 0L) + sl.durationMs
+          } else {
+            sessionBreakMs += sl.durationMs
+          }
+        }
+        val rankedTags = sessionTagTotals.entries
+          .sortedByDescending { it.value }
+          .map { it.key }
+        DaySessionGroup(
+          sessionId = sessionId,
+          startMs = ordered.first().startMs,
+          endMs = ordered.last().endMs,
+          focusMs = sessionFocusMs,
+          breakMs = sessionBreakMs,
+          primaryTagId = rankedTags.firstOrNull(),
+          tagIds = rankedTags,
+          slices = ordered,
+          isLive = sessionId == activeSessionId,
+          isManual = sessionId.startsWith("manual-"),
+        )
+      }
+      .sortedBy { it.startMs }
 
     val tagMap = state.tags.associateBy { it.id }
     val breakdowns = tagTotals.entries
@@ -263,7 +320,8 @@ object HamleAnalytics {
       date = date,
       focusMs = focusMs,
       breakMs = breakMs,
-      slices = slices.sortedBy { it.startMs },
+      slices = sortedSlices,
+      sessions = sessions,
       tagBreakdowns = breakdowns,
     )
   }
