@@ -1,5 +1,6 @@
 package com.salihkartal.hamle.ui.screens
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,9 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Upload
@@ -67,8 +70,11 @@ import com.salihkartal.hamle.ui.theme.colorPairPalette
 @Composable
 fun SettingsScreen(
   state: HamleState,
+  canPostPromotedNotifications: Boolean,
+  onBack: () -> Unit,
   onUpdateSettings: ((HamleSettings) -> HamleSettings) -> Unit,
   onToggleNotification: (Boolean) -> Unit,
+  onOpenPromotedNotificationSettings: () -> Unit,
   onAddTag: (String, Long) -> Unit,
   onDeleteTag: (String) -> Unit,
   onExportJson: () -> Unit,
@@ -84,11 +90,19 @@ fun SettingsScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
-      Text(
-        text = "Ayarlar",
-        style = MaterialTheme.typography.headlineMedium,
-        color = colors.inkPrimary,
-      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        IconButton(onClick = onBack) {
+          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri", tint = colors.inkPrimary)
+        }
+        Text(
+          text = "Ayarlar",
+          style = MaterialTheme.typography.headlineMedium,
+          color = colors.inkPrimary,
+        )
+      }
     }
 
     // Appearance section
@@ -259,17 +273,54 @@ fun SettingsScreen(
         )
         HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
         SwitchRow(
-          title = "Canlı bildirim",
-          subtitle = "Başka uygulamadayken bildirimden tek dokunuşla geçiş",
+          title = "Canlı bildirim (Live Updates)",
+          subtitle = "Durum çubuğu ve kilit ekranında canlı akan kronometre",
           checked = settings.liveNotificationEnabled,
           onCheckedChange = onToggleNotification,
         )
+        if (Build.VERSION.SDK_INT >= 36 && settings.liveNotificationEnabled && !canPostPromotedNotifications) {
+          HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+          ActionRow(
+            icon = Icons.Rounded.NotificationsActive,
+            title = "Live Updates promosyon iznini aç",
+            subtitle = "Durum çubuğu canlı hapı için sistem ayarından izin ver",
+            onClick = onOpenPromotedNotificationSettings,
+          )
+        }
         HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
         SwitchRow(
           title = "Gerçek satranç tuşu modu",
           subtitle = "Aktif tarafa basınca sırayı karşı tarafa devreder",
           checked = settings.tapActiveToSwitch,
           onCheckedChange = { checked -> onUpdateSettings { it.copy(tapActiveToSwitch = checked) } },
+        )
+      }
+    }
+
+    // Always-On Display settings
+    item {
+      SettingsCard(title = "ALWAYS-ON MODU (PİL DOSTU)") {
+        StepperRow(
+          title = "AOD ekran parlaklığı",
+          valueText = "%${settings.aodBrightnessPercent}",
+          onDecrease = {
+            onUpdateSettings { it.copy(aodBrightnessPercent = (it.aodBrightnessPercent - 2).coerceAtLeast(4)) }
+          },
+          onIncrease = {
+            onUpdateSettings { it.copy(aodBrightnessPercent = (it.aodBrightnessPercent + 2).coerceAtMost(26)) }
+          },
+        )
+        HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+        SwitchRow(
+          title = "AOD modunda saniyeyi göster",
+          subtitle = "Kapalıyken dakikada bir güncellenir, en az şarjı tüketir",
+          checked = settings.aodShowSeconds,
+          onCheckedChange = { checked -> onUpdateSettings { it.copy(aodShowSeconds = checked) } },
+        )
+        Text(
+          text = "Saat ekranında üst soldaki HAMLE yazısına dokunarak Always-On moduna geçebilir, çift dokunarak çıkabilirsin.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.inkMuted,
         )
       }
     }

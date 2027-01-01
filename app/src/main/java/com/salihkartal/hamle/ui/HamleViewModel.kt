@@ -13,16 +13,21 @@ import com.salihkartal.hamle.data.HamleState
 import com.salihkartal.hamle.data.TimerMode
 import com.salihkartal.hamle.service.ClickSoundPlayer
 import com.salihkartal.hamle.service.HamleClockService
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HamleViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository = HamleRepository(application.applicationContext)
@@ -36,9 +41,12 @@ class HamleViewModel(application: Application) : AndroidViewModel(application) {
   private val _selectedDate = MutableStateFlow(LocalDate.now())
   val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
 
+  private val _isUiVisible = MutableStateFlow(true)
+  private val _isAodMode = MutableStateFlow(false)
+  val isAodMode: StateFlow<Boolean> = _isAodMode.asStateFlow()
+
   init {
     viewModelScope.launch {
-      // Auto-close sessions left paused beyond threshold on launch
       val currentNow = System.currentTimeMillis()
       val updated = repository.updateState { current ->
         HamleReducer.reduce(current, HamleAction.AutoCloseStalePause(currentNow))
@@ -46,12 +54,49 @@ class HamleViewModel(application: Application) : AndroidViewModel(application) {
       HamleClockService.sync(getApplication(), updated)
     }
 
+    // Battery-first adaptive ticker:
+    // - 0 wake-ups when backgrounded, idle, or paused
+    // - 1/60 Hz (aligned to minute boundary) in AOD mode when seconds are hidden
+    // - 1 Hz (aligned to second boundary) when active on screen
     viewModelScope.launch {
-      while (isActive) {
+      combine(
+        state,
+        _isUiVisible,
+        _isAodMode,
+      ) { st, visible, aod ->
+        val running = st.activeSession != null && !st.activeSession.isPaused
+        when {
+          !visible || !running -> 0L
+          aod && !st.settings.aodShowSeconds -> 60_000L
+          else -> 1_000L
+        }
+      }.distinctUntilChanged().collectLatest { intervalMs ->
         _nowMs.value = System.currentTimeMillis()
-        delay(250L)
+        if (intervalMs <= 0L) return@collectLatest
+        while (isActive) {
+          val now = System.currentTimeMillis()
+          _nowMs.value = now
+          val remaining = intervalMs - (now % intervalMs)
+          delay(remaining.coerceIn(50L, intervalMs))
+        }
       }
     }
+  }
+
+  fun setUiVisible(visible: Boolean) {
+    _isUiVisible.value = visible
+    if (visible) {
+      _nowMs.value = System.currentTimeMillis()
+    }
+  }
+
+  fun setAodMode(enabled: Boolean) {
+    _isAodMode.value = enabled
+    _nowMs.value = System.currentTimeMillis()
+  }
+
+  fun dismissAodHint() {
+    updateSettings { it.copy(hasSeenAodHint = true) }
   }
 
   fun tapSide(side: ClockSide) {

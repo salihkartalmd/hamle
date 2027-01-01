@@ -12,6 +12,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.salihkartal.hamle.data.ThemeMode
 import com.salihkartal.hamle.ui.HamleApp
 import com.salihkartal.hamle.ui.HamleViewModel
@@ -27,14 +30,15 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       val state by viewModel.state.collectAsState()
+      val isAod by viewModel.isAodMode.collectAsState()
       val isDark = when (state.settings.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
       }
 
-      LaunchedEffect(isDark) {
-        val style = if (isDark) {
+      LaunchedEffect(isDark, isAod) {
+        val style = if (isDark || isAod) {
           SystemBarStyle.dark(Color.TRANSPARENT)
         } else {
           SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -42,9 +46,25 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
       }
 
-      val keepOn = state.settings.keepScreenOn &&
-        state.activeSession != null &&
-        !state.activeSession!!.isPaused
+      LaunchedEffect(isAod, state.settings.aodBrightnessPercent) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val attrs = window.attributes
+        if (isAod) {
+          controller.hide(WindowInsetsCompat.Type.systemBars())
+          attrs.screenBrightness = (state.settings.aodBrightnessPercent.coerceIn(3, 30) / 100f)
+        } else {
+          controller.show(WindowInsetsCompat.Type.systemBars())
+          attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        window.attributes = attrs
+      }
+
+      val keepOn = isAod || (
+        state.settings.keepScreenOn &&
+          state.activeSession != null &&
+          !state.activeSession!!.isPaused
+        )
 
       LaunchedEffect(keepOn) {
         if (keepOn) {
@@ -61,5 +81,15 @@ class MainActivity : ComponentActivity() {
         HamleApp(viewModel = viewModel)
       }
     }
+  }
+
+  override fun onStart() {
+    super.onStart()
+    viewModel.setUiVisible(true)
+  }
+
+  override fun onStop() {
+    viewModel.setUiVisible(false)
+    super.onStop()
   }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -74,6 +75,7 @@ fun DayScreen(
   state: HamleState,
   selectedDate: LocalDate,
   nowMs: Long,
+  onBack: () -> Unit,
   onSelectDate: (LocalDate) -> Unit,
   onUpdateSegment: (String, ClockSide, String?, Long, Long) -> Unit,
   onDeleteSegment: (String) -> Unit,
@@ -108,6 +110,9 @@ fun DayScreen(
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+          IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Geri", tint = colors.inkPrimary)
+          }
           IconButton(onClick = { onSelectDate(selectedDate.minusDays(1)) }) {
             Icon(Icons.Rounded.ChevronLeft, contentDescription = "Önceki gün", tint = colors.inkPrimary)
           }

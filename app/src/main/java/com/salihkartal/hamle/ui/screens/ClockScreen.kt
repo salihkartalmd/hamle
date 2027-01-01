@@ -2,13 +2,9 @@ package com.salihkartal.hamle.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -33,14 +29,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -82,6 +81,10 @@ fun ClockScreen(
   onFinishSession: () -> Unit,
   onSelectTag: (String) -> Unit,
   onSelectMode: (TimerMode) -> Unit,
+  onEnterAod: () -> Unit,
+  onDismissAodHint: () -> Unit,
+  onOpenDay: () -> Unit,
+  onOpenSettings: () -> Unit,
 ) {
   val colors = LocalHamleColors.current
   val haptic = LocalHapticFeedback.current
@@ -105,44 +108,118 @@ fun ClockScreen(
   val goalMs = state.settings.dailyGoalMinutes.coerceAtLeast(30) * 60_000L
   val goalFraction = (snapshot.todayFocusMs.toFloat() / goalMs.toFloat()).coerceIn(0f, 1f)
 
-  if (isLandscape) {
-    LandscapeClockLayout(
-      state = state,
-      snapshot = snapshot,
-      activeMode = activeMode,
-      currentTag = currentTag,
-      goalFraction = goalFraction,
-      onTapSide = triggerTap,
-      onTogglePause = {
-        if (state.settings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onTogglePause()
-      },
-      onRequestFinish = {
-        val totalSession = snapshot.sessionFocusMs + snapshot.sessionBreakMs
-        if (totalSession >= 60_000L) showFinishConfirm = true else onFinishSession()
-      },
-      onOpenTagPicker = { showTagSheet = true },
-      onOpenModePicker = { showModeSheet = true },
-    )
-  } else {
-    PortraitClockLayout(
-      state = state,
-      snapshot = snapshot,
-      activeMode = activeMode,
-      currentTag = currentTag,
-      goalFraction = goalFraction,
-      onTapSide = triggerTap,
-      onTogglePause = {
-        if (state.settings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onTogglePause()
-      },
-      onRequestFinish = {
-        val totalSession = snapshot.sessionFocusMs + snapshot.sessionBreakMs
-        if (totalSession >= 60_000L) showFinishConfirm = true else onFinishSession()
-      },
-      onOpenTagPicker = { showTagSheet = true },
-      onOpenModePicker = { showModeSheet = true },
-    )
+  Box(modifier = Modifier.fillMaxSize()) {
+    if (isLandscape) {
+      LandscapeClockLayout(
+        state = state,
+        snapshot = snapshot,
+        activeMode = activeMode,
+        currentTag = currentTag,
+        goalFraction = goalFraction,
+        onTapSide = triggerTap,
+        onTogglePause = {
+          if (state.settings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onTogglePause()
+        },
+        onRequestFinish = {
+          val totalSession = snapshot.sessionFocusMs + snapshot.sessionBreakMs
+          if (totalSession >= 60_000L) showFinishConfirm = true else onFinishSession()
+        },
+        onOpenTagPicker = { showTagSheet = true },
+        onOpenModePicker = { showModeSheet = true },
+        onEnterAod = onEnterAod,
+        onOpenDay = onOpenDay,
+        onOpenSettings = onOpenSettings,
+      )
+    } else {
+      PortraitClockLayout(
+        state = state,
+        snapshot = snapshot,
+        activeMode = activeMode,
+        currentTag = currentTag,
+        goalFraction = goalFraction,
+        onTapSide = triggerTap,
+        onTogglePause = {
+          if (state.settings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onTogglePause()
+        },
+        onRequestFinish = {
+          val totalSession = snapshot.sessionFocusMs + snapshot.sessionBreakMs
+          if (totalSession >= 60_000L) showFinishConfirm = true else onFinishSession()
+        },
+        onOpenTagPicker = { showTagSheet = true },
+        onOpenModePicker = { showModeSheet = true },
+        onEnterAod = onEnterAod,
+        onOpenDay = onOpenDay,
+        onOpenSettings = onOpenSettings,
+      )
+    }
+
+    // One-time subtle onboarding hint for the hidden Always-On trigger
+    if (!state.settings.hasSeenAodHint) {
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(Color.Black.copy(alpha = 0.45f))
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = colors.surfaceElevated,
+          border = BorderStroke(1.dp, colors.border),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        ) {
+          Column(
+            modifier = Modifier.padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "Always-On Modu",
+              style = MaterialTheme.typography.headlineMedium.copy(fontSize = 19.sp),
+              color = colors.inkPrimary,
+            )
+            Text(
+              text = "En az şarjla masa saati gibi kullanmak için üst soldaki HAMLE yazısına dokun — ekran saf siyah Always-On moduna geçer.",
+              style = MaterialTheme.typography.bodyLarge,
+              color = colors.inkSecondary,
+            )
+            Text(
+              text = "Always-On modunda Odak/Mola geçişi tek dokunuşla sürer. Çıkmak için çift dokun veya geri kaydır.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = colors.inkMuted,
+            )
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+              horizontalArrangement = Arrangement.End,
+            ) {
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.pair.focusActive,
+                modifier = Modifier
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable(onClick = onDismissAodHint),
+              ) {
+                Text(
+                  text = "Anladım",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = colors.pair.focusOnActive,
+                  modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   if (showTagSheet) {
@@ -325,8 +402,10 @@ private fun PortraitClockLayout(
   onRequestFinish: () -> Unit,
   onOpenTagPicker: () -> Unit,
   onOpenModePicker: () -> Unit,
+  onEnterAod: () -> Unit,
+  onOpenDay: () -> Unit,
+  onOpenSettings: () -> Unit,
 ) {
-  val colors = LocalHamleColors.current
   val active = state.activeSession
 
   val focusWeight by animateFloatAsState(
@@ -351,19 +430,20 @@ private fun PortraitClockLayout(
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .padding(horizontal = 16.dp, vertical = 12.dp),
+      .padding(horizontal = 16.dp, vertical = 10.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    // Top bar: Brand + Mode pill + Daily goal progress
     ClockTopStrip(
       activeMode = activeMode,
       todayFocusMs = snapshot.todayFocusMs,
       dailyGoalMinutes = state.settings.dailyGoalMinutes,
       goalFraction = goalFraction,
       onOpenModePicker = onOpenModePicker,
+      onEnterAod = onEnterAod,
+      onOpenDay = onOpenDay,
+      onOpenSettings = onOpenSettings,
     )
 
-    // Focus pad
     ClockPad(
       side = ClockSide.FOCUS,
       isActive = active != null && !active.isPaused && active.activeSide == ClockSide.FOCUS,
@@ -386,7 +466,6 @@ private fun PortraitClockLayout(
       onClick = { onTapSide(ClockSide.FOCUS) },
     )
 
-    // Tactile center bridge
     ClockControlBridge(
       currentTag = currentTag,
       hasSession = active != null,
@@ -397,7 +476,6 @@ private fun PortraitClockLayout(
       onRequestFinish = onRequestFinish,
     )
 
-    // Break pad
     ClockPad(
       side = ClockSide.BREAK,
       isActive = active != null && !active.isPaused && active.activeSide == ClockSide.BREAK,
@@ -434,6 +512,9 @@ private fun LandscapeClockLayout(
   onRequestFinish: () -> Unit,
   onOpenTagPicker: () -> Unit,
   onOpenModePicker: () -> Unit,
+  onEnterAod: () -> Unit,
+  onOpenDay: () -> Unit,
+  onOpenSettings: () -> Unit,
 ) {
   val active = state.activeSession
 
@@ -454,6 +535,9 @@ private fun LandscapeClockLayout(
         dailyGoalMinutes = state.settings.dailyGoalMinutes,
         goalFraction = goalFraction,
         onOpenModePicker = onOpenModePicker,
+        onEnterAod = onEnterAod,
+        onOpenDay = onOpenDay,
+        onOpenSettings = onOpenSettings,
         modifier = Modifier.weight(1f),
       )
       ClockControlBridge(
@@ -468,7 +552,6 @@ private fun LandscapeClockLayout(
       )
     }
 
-    // Side-by-side real desk chess clock
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -521,6 +604,9 @@ private fun ClockTopStrip(
   dailyGoalMinutes: Int,
   goalFraction: Float,
   onOpenModePicker: () -> Unit,
+  onEnterAod: () -> Unit,
+  onOpenDay: () -> Unit,
+  onOpenSettings: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalHamleColors.current
@@ -534,26 +620,24 @@ private fun ClockTopStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        // Subtle hidden trigger for Always-On Display (no explicit label)
         Text(
           text = "HAMLE",
           style = MaterialTheme.typography.titleMedium.copy(
-            letterSpacing = 2.2.sp,
+            letterSpacing = 2.4.sp,
             fontWeight = FontWeight.Bold,
           ),
           color = colors.inkPrimary,
+          modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              onClick = onEnterAod,
+            )
+            .padding(vertical = 4.dp, horizontal = 2.dp),
         )
-        Surface(
-          shape = RoundedCornerShape(6.dp),
-          color = colors.surface,
-          border = BorderStroke(1.dp, colors.border),
-        ) {
-          Text(
-            text = "BETA",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = colors.inkMuted,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-          )
-        }
+
         Surface(
           shape = RoundedCornerShape(10.dp),
           color = colors.surfaceElevated,
@@ -563,7 +647,7 @@ private fun ClockTopStrip(
             .clickable(onClick = onOpenModePicker),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
           ) {
@@ -576,33 +660,62 @@ private fun ClockTopStrip(
               imageVector = Icons.Rounded.KeyboardArrowDown,
               contentDescription = "Mod değiştir",
               tint = colors.inkSecondary,
-              modifier = Modifier.size(16.dp),
+              modifier = Modifier.size(15.dp),
             )
           }
         }
       }
 
-      Text(
-        text = "${HamleAnalytics.formatHumanDuration(todayFocusMs)} / ${HamleAnalytics.formatHumanDuration(dailyGoalMinutes * 60_000L)}",
-        style = MaterialTheme.typography.labelLarge.copy(
-          fontFamily = JetBrainsMono,
-          fontSize = 12.sp,
-        ),
-        color = colors.inkSecondary,
-      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Text(
+          text = "${HamleAnalytics.formatHumanDuration(todayFocusMs)} / ${HamleAnalytics.formatHumanDuration(dailyGoalMinutes * 60_000L)}",
+          style = MaterialTheme.typography.labelLarge.copy(
+            fontFamily = JetBrainsMono,
+            fontSize = 11.sp,
+          ),
+          color = colors.inkSecondary,
+          modifier = Modifier.padding(end = 4.dp),
+        )
+
+        IconButton(
+          onClick = onOpenDay,
+          modifier = Modifier.size(34.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.CalendarToday,
+            contentDescription = "Günüm",
+            tint = colors.inkSecondary,
+            modifier = Modifier.size(19.dp),
+          )
+        }
+
+        IconButton(
+          onClick = onOpenSettings,
+          modifier = Modifier.size(34.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Tune,
+            contentDescription = "Ayarlar",
+            tint = colors.inkSecondary,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+      }
     }
 
-    // Thin mechanical daily goal gauge
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(4.dp)
+        .height(3.dp)
         .clip(RoundedCornerShape(2.dp))
         .background(colors.surface),
     ) {
       val animatedGoal by animateFloatAsState(
         targetValue = goalFraction,
-        animationSpec = tween(400),
+        animationSpec = tween(350),
         label = "goalBar",
       )
       Box(
@@ -639,7 +752,6 @@ private fun ClockControlBridge(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      // Tag picker pill
       Row(
         modifier = Modifier
           .clip(RoundedCornerShape(10.dp))
@@ -788,12 +900,12 @@ private fun ClockPad(
 
   val bgColor by animateColorAsState(
     targetValue = targetBg,
-    animationSpec = tween(260, easing = FastOutSlowInEasing),
+    animationSpec = tween(220, easing = FastOutSlowInEasing),
     label = "padBg",
   )
   val inkColor by animateColorAsState(
     targetValue = targetInk,
-    animationSpec = tween(260, easing = FastOutSlowInEasing),
+    animationSpec = tween(220, easing = FastOutSlowInEasing),
     label = "padInk",
   )
   val plungerHeight by animateDpAsState(
@@ -802,23 +914,12 @@ private fun ClockPad(
     label = "plunger",
   )
 
-  val infinite = rememberInfiniteTransition(label = "pulse")
-  val pulseAlpha by infinite.animateFloat(
-    initialValue = 0.35f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(900, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "pulseAlpha",
-  )
-
   val digitsText = HamleAnalytics.formatClockDigits(primaryDurationMs)
   val digitSize = when {
-    compactDigits && digitsText.length > 5 -> 40.sp
-    compactDigits -> 52.sp
-    digitsText.length > 5 -> 48.sp
-    else -> 62.sp
+    compactDigits && digitsText.length > 5 -> 44.sp
+    compactDigits -> 58.sp
+    digitsText.length > 5 -> 50.sp
+    else -> 66.sp
   }
 
   val interactionSource = remember { MutableInteractionSource() }
@@ -827,7 +928,6 @@ private fun ClockPad(
     modifier = modifier,
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    // Tactile top chess-clock plunger bar (depressed when active, raised when waiting)
     Box(
       modifier = Modifier
         .fillMaxWidth(0.32f)
@@ -856,7 +956,6 @@ private fun ClockPad(
         )
         .padding(horizontal = 22.dp, vertical = 18.dp),
     ) {
-      // Top row: label + live status + target pill
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -868,13 +967,14 @@ private fun ClockPad(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          // Static dot (zero continuous GPU animation for minimal battery draw)
           Box(
             modifier = Modifier
               .size(9.dp)
               .clip(CircleShape)
               .background(
                 when {
-                  isActive -> inkColor.copy(alpha = pulseAlpha)
+                  isActive -> inkColor
                   isPausedOnThisSide -> inkColor.copy(alpha = 0.45f)
                   else -> inkColor.copy(alpha = 0.22f)
                 },
@@ -898,11 +998,7 @@ private fun ClockPad(
         }
 
         if (targetMs != null) {
-          val badgeBg = if (isOverTarget) {
-            colors.overtime
-          } else {
-            inkColor.copy(alpha = 0.16f)
-          }
+          val badgeBg = if (isOverTarget) colors.overtime else inkColor.copy(alpha = 0.16f)
           val badgeText = if (isOverTarget) {
             "+${HamleAnalytics.formatClockDigits(blockDurationMs - targetMs)} AŞIM"
           } else {
@@ -922,7 +1018,6 @@ private fun ClockPad(
         }
       }
 
-      // Center hero digits
       Column(
         modifier = Modifier.align(Alignment.Center),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -952,7 +1047,6 @@ private fun ClockPad(
         }
       }
 
-      // Bottom row: context hint + mechanical progress bar
       Column(
         modifier = Modifier
           .fillMaxWidth()

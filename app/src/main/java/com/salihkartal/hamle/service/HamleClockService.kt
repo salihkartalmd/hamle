@@ -70,12 +70,19 @@ class HamleClockService : Service() {
   }
 
   companion object {
-    const val CHANNEL_ID = "hamle_live_clock"
+    const val CHANNEL_ID = "hamle_live_updates_v2"
     const val NOTIFICATION_ID = 4101
 
     const val ACTION_SWITCH = "com.salihkartal.hamle.action.SWITCH"
     const val ACTION_PAUSE = "com.salihkartal.hamle.action.PAUSE"
     const val ACTION_FINISH = "com.salihkartal.hamle.action.FINISH"
+    const val ACTION_DISMISSED = "com.salihkartal.hamle.action.DISMISSED"
+
+    fun canPostPromoted(context: Context): Boolean {
+      if (Build.VERSION.SDK_INT < 36) return true
+      val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+      return runCatching { nm.canPostPromotedNotifications() }.getOrDefault(false)
+    }
 
     fun sync(context: Context, state: HamleState) {
       val active = state.activeSession
@@ -99,13 +106,17 @@ class HamleClockService : Service() {
     fun ensureChannel(context: Context) {
       val nm = context.getSystemService(NotificationManager::class.java) ?: return
       if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+        // IMPORTANCE_DEFAULT (silent) is required by Android 16+ Live Updates & One UI Now Bar
         val channel = NotificationChannel(
           CHANNEL_ID,
-          "Canlı Çalışma Saati",
-          NotificationManager.IMPORTANCE_LOW,
+          "Canlı Çalışma Saati (Live Updates)",
+          NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-          description = "Aktif odak ve mola sayacını bildirim çubuğunda gösterir."
+          description = "Durum çubuğu ve kilit ekranında canlı odak/mola satranç saatini gösterir."
+          setSound(null, null)
+          enableVibration(false)
           setShowBadge(false)
+          lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(channel)
       }
@@ -149,6 +160,19 @@ class HamleClockService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
+      val deleteIntent = PendingIntent.getBroadcast(
+        context,
+        14,
+        Intent(context, HamleNotificationReceiver::class.java).setAction(ACTION_DISMISSED),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+      val smallIcon = when {
+        active == null -> R.drawable.ic_stat_hamle
+        active.activeSide == ClockSide.FOCUS -> R.drawable.ic_stat_focus
+        else -> R.drawable.ic_stat_break
+      }
+
       val title = when {
         active == null -> "Hamle"
         active.isPaused -> "Duraklatıldı · $tagName"
@@ -156,23 +180,35 @@ class HamleClockService : Service() {
         else -> "Mola"
       }
 
+      val subText = if (active != null && active.switchCount > 0) {
+        "${active.switchCount} hamle"
+      } else {
+        "Satranç saati"
+      }
+
       val body = "Odak ${HamleAnalytics.formatHumanDuration(snapshot.sessionFocusMs)} · " +
         "Mola ${HamleAnalytics.formatHumanDuration(snapshot.sessionBreakMs)}"
 
       val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_stat_hamle)
+        .setSmallIcon(smallIcon)
         .setContentTitle(title)
         .setContentText(body)
+        .setSubText(subText)
         .setContentIntent(openIntent)
+        .setDeleteIntent(deleteIntent)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
+        .setSilent(true)
+        .setColorized(false)
         .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setRequestPromotedOngoing(true)
         .addAction(0, switchLabel, switchIntent)
         .addAction(0, pauseLabel, pauseIntent)
         .addAction(0, "Bitir", finishIntent)
 
       if (active != null && !active.isPaused) {
+        // Chronometer in Android 16+ Live Updates automatically renders a live timer in the status chip
         builder
           .setWhen(active.segmentStartedAtMs)
           .setUsesChronometer(true)
@@ -181,6 +217,7 @@ class HamleClockService : Service() {
         builder
           .setUsesChronometer(false)
           .setShowWhen(false)
+          .setShortCriticalText("Durak")
       }
 
       return builder.build()
@@ -194,6 +231,12 @@ class HamleNotificationReceiver : BroadcastReceiver() {
     val pending = goAsync()
     CoroutineScope(Dispatchers.IO).launch {
       try {
+        if (actionName == HamleClockService.ACTION_DISMISSED) {
+          runCatching {
+            context.stopService(Intent(context, HamleClockService::class.java))
+          }
+          return@launch
+        }
         val repo = HamleRepository(context.applicationContext)
         val nowMs = System.currentTimeMillis()
         val updated = repo.updateState { current ->
